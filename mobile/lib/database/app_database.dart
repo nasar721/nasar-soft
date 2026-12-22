@@ -348,6 +348,15 @@ class AppDatabase {
         final paid = (invoice['paid_amount'] as num).toDouble() + amount;
         final balance = (invoice['balance_amount'] as num).toDouble() - amount;
         await txn.update('invoices', {'paid_amount':paid,'balance_amount':balance < 0 ? 0 : balance}, where:'id = ?', whereArgs:[invoiceId]);
+      } else {
+        if (partyId == null) throw Exception('اختر طرفًا أو اربط السند بفاتورة');
+        final partyRows = await txn.query('parties', where:'id = ?', whereArgs:[partyId], limit:1);
+        if (partyRows.isEmpty) throw Exception('العميل أو المورد غير موجود');
+        final partyRow = partyRows.first;
+        if (partyRow['type'] != (type == 'RECEIPT' ? 'CUSTOMER' : 'SUPPLIER')) throw Exception('نوع الطرف لا يتوافق مع السند');
+        final opening = (partyRow['initial_balance'] as num).toDouble();
+        if (amount > opening + 0.000001) throw Exception('المبلغ يتجاوز الرصيد الافتتاحي المتبقي؛ اربط السند بفاتورة مستحقة');
+        await txn.update('parties', {'initial_balance': opening - amount}, where:'id = ?', whereArgs:[partyId]);
       }
     });
   }
