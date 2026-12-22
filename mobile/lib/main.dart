@@ -121,7 +121,8 @@ class _HomePageState extends State<HomePage> {
         '--------------------------------',
         'تم إنشاء المستند بواسطة ناصر سوفت',
       ];
-      await Share.share(lines.join('\n'), subject: 'فاتورة ${header['number']}');
+      await Share.share(lines.join('
+'), subject: 'فاتورة ${header['number']}');
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تجهيز الفاتورة: $e')));
     }
@@ -144,7 +145,8 @@ class _HomePageState extends State<HomePage> {
       '--------------------------------',
       'تم إنشاء المستند بواسطة ناصر سوفت',
     ];
-    await Share.share(lines.join('\n'), subject: '${receipt ? 'سند قبض' : 'سند صرف'} ${voucher['number']}');
+    await Share.share(lines.join('
+'), subject: '${receipt ? 'سند قبض' : 'سند صرف'} ${voucher['number']}');
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -225,10 +227,12 @@ class _HomePageState extends State<HomePage> {
   );
 
   Widget profitMarginSection() {
-    if (profitAnalysis.isEmpty) return const Card(child: Padding(
-      padding: EdgeInsets.all(16),
-      child: Text('سيظهر تحليل هوامش الربح بعد تسجيل فواتير مبيعات وإدخال تكلفة الأصناف.'),
-    ));
+    if (profitAnalysis.isEmpty) {
+      return const Card(child: Padding(
+        padding: EdgeInsets.all(16),
+        child: Text('سيظهر تحليل هوامش الربح بعد تسجيل فواتير مبيعات وإدخال تكلفة الأصناف.'),
+      ));
+    }
     final highest = profitAnalysis.fold<double>(0, (value, item) {
       final profit = (item['gross_profit'] as num?)?.toDouble() ?? 0;
       return profit > value ? profit : value;
