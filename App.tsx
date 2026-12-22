@@ -146,13 +146,22 @@ const App: React.FC = () => {
     return {
       totalIncome, totalExpense,
       netProfit: totalIncome - totalExpense,
-      assets: [
-        ...Array.from(assetBalances.entries()).map(([id, balance]) => ({
-          name: accountMap.get(id)?.name || 'حساب', balance
-        })),
-        { name: 'ديون عند العملاء', balance: totalReceivables }
-      ],
+      assets: Array.from(assetBalances.entries()).map(([id, balance]) => ({
+        name: accountMap.get(id)?.name || 'حساب',
+        // Customer control-account balance already contains invoice journal lines.
+        // Replace it with the party ledger total (including opening balances)
+        // instead of adding the same receivables a second time.
+        balance: id === 'acc_receivable' ? totalReceivables : balance
+      })),
       liabilities: [
+        ...accounts
+          .filter(account => account.type === 'LIABILITY' && account.id !== 'acc_payable')
+          .map(account => ({
+            name: account.name,
+            balance: lines
+              .filter(line => line.accountId === account.id)
+              .reduce((total, line) => total + line.credit - line.debit, 0)
+          })),
         { name: 'ديون للموردين', balance: totalPayables }
       ],
       equity: []
