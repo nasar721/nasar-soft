@@ -203,6 +203,21 @@ class AppDatabase {
     return (await database).insert('warehouses',{'id':id(),'name':value,'location':location.trim(),'is_active':1,'created_at':DateTime.now().toIso8601String()});
   }
   Future<List<Map<String,Object?>>> warehouseBalances(String warehouseId) async => (await database).rawQuery('''SELECT p.id AS product_id,p.name,p.sku,p.cost,p.price,COALESCE(ws.quantity,0) AS quantity FROM products p LEFT JOIN warehouse_stock ws ON ws.product_id=p.id AND ws.warehouse_id=? ORDER BY p.name''',[warehouseId]);
+  /// ملخص كميات وقيمة المخزون لكل مستودع نشط وفق تكلفة الصنف الحالية.
+  Future<List<Map<String,Object?>>> warehouseStockSummary() async =>
+      (await database).rawQuery('''
+        SELECT w.id AS warehouse_id, w.name AS warehouse_name,
+               COUNT(CASE WHEN COALESCE(ws.quantity, 0) > 0 THEN 1 END) AS item_count,
+               COALESCE(SUM(COALESCE(ws.quantity, 0)), 0) AS total_quantity,
+               COALESCE(SUM(COALESCE(ws.quantity, 0) * COALESCE(p.cost, 0)), 0) AS stock_value
+        FROM warehouses w
+        LEFT JOIN warehouse_stock ws ON ws.warehouse_id = w.id
+        LEFT JOIN products p ON p.id = ws.product_id
+        WHERE w.is_active = 1
+        GROUP BY w.id, w.name
+        ORDER BY w.name
+      ''');
+
   Future<List<Map<String,Object?>>> stockMovementReport(String warehouseId,{int limit=100}) async {
     final safeLimit=limit.clamp(1,500);
     return (await database).rawQuery('''
