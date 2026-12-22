@@ -24,6 +24,8 @@ import {
 const DEFAULT_ACCOUNTS: Account[] = [
   { id: 'acc_cash', name: 'نقدًا (الخزينة)', type: 'ASSET' },
   { id: 'acc_bank', name: 'بنك / تحويل', type: 'ASSET' },
+  { id: 'acc_wallet', name: 'محفظة إلكترونية', type: 'ASSET' },
+  { id: 'acc_card', name: 'تسويات البطاقات', type: 'ASSET' },
   { id: 'acc_sales', name: 'مبيعات', type: 'INCOME' },
   { id: 'acc_other_income', name: 'إيرادات أخرى', type: 'INCOME' },
   { id: 'acc_opening_equity', name: 'رأس المال / الأرصدة الافتتاحية', type: 'EQUITY' },
@@ -377,16 +379,45 @@ const App: React.FC = () => {
       alert('أدخل مبلغاً صحيحاً أكبر من صفر وبياناً للعملية.');
       return;
     }
+    const accountIds: Record<string, string> = {
+      'نقدًا (الخزينة)': 'acc_cash',
+      'بنك / تحويل': 'acc_bank',
+      'محفظة إلكترونية': 'acc_wallet',
+      'بطاقة / تسويات': 'acc_card'
+    };
     const headerId = `h_${Date.now()}`;
-    const header: JournalHeader = { id: headerId, date: new Date().toISOString(), description: data.description.trim(), txType: data.type };
-    const assetAccountId = data.method === 'نقدًا (الخزينة)' ? 'acc_cash' : 'acc_bank';
-    const categoryAccountId = data.type === TransactionType.INCOME
-      ? (data.category === 'مبيعات' ? 'acc_sales' : 'acc_other_income')
-      : (data.category === 'مشتريات' ? 'acc_purchases' : 'acc_other_exp');
-    const newLines: JournalLine[] = [
-      { id: `${headerId}_l1`, headerId, accountId: assetAccountId, debit: data.type === TransactionType.INCOME ? data.amount : 0, credit: data.type === TransactionType.EXPENSE ? data.amount : 0 },
-      { id: `${headerId}_l2`, headerId, accountId: categoryAccountId, debit: data.type === TransactionType.EXPENSE ? data.amount : 0, credit: data.type === TransactionType.INCOME ? data.amount : 0 }
-    ];
+    const header: JournalHeader = {
+      id: headerId,
+      date: new Date().toISOString(),
+      description: data.description.trim(),
+      txType: data.type === TransactionType.TRANSFER ? 'TRANSFER' : data.type
+    };
+    let newLines: JournalLine[];
+    if (data.type === TransactionType.TRANSFER) {
+      const sourceAccountId = accountIds[data.method];
+      const destinationAccountId = accountIds[data.category];
+      if (!sourceAccountId || !destinationAccountId || sourceAccountId === destinationAccountId) {
+        alert('اختر صندوقاً أو حساباً مختلفاً للتحويل منه وإليه.');
+        return;
+      }
+      newLines = [
+        { id: `${headerId}_out`, headerId, accountId: sourceAccountId, debit: 0, credit: data.amount, note: 'تحويل صادر' },
+        { id: `${headerId}_in`, headerId, accountId: destinationAccountId, debit: data.amount, credit: 0, note: 'تحويل وارد' }
+      ];
+    } else {
+      const assetAccountId = accountIds[data.method];
+      if (!assetAccountId) {
+        alert('طريقة الدفع المحددة غير معروفة.');
+        return;
+      }
+      const categoryAccountId = data.type === TransactionType.INCOME
+        ? (data.category === 'مبيعات' ? 'acc_sales' : 'acc_other_income')
+        : (data.category === 'مشتريات' ? 'acc_purchases' : 'acc_other_exp');
+      newLines = [
+        { id: `${headerId}_l1`, headerId, accountId: assetAccountId, debit: data.type === TransactionType.INCOME ? data.amount : 0, credit: data.type === TransactionType.EXPENSE ? data.amount : 0 },
+        { id: `${headerId}_l2`, headerId, accountId: categoryAccountId, debit: data.type === TransactionType.EXPENSE ? data.amount : 0, credit: data.type === TransactionType.INCOME ? data.amount : 0 }
+      ];
+    }
     const journalError = validateJournalEntry(newLines);
     if (journalError) { alert(journalError); return; }
     setHeaders(prev => [header, ...prev]);
