@@ -10,7 +10,7 @@ class AppDatabase {
     final root = await getDatabasesPath();
     _db = await openDatabase(
       p.join(root, 'nasser_soft.db'),
-      version: 5,
+      version: 6,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
         await db.execute('PRAGMA journal_mode = WAL');
@@ -21,6 +21,7 @@ class AppDatabase {
         if (oldVersion < 3) await db.execute("ALTER TABLE journal_lines ADD COLUMN currency_code TEXT NOT NULL DEFAULT 'YER'");
         if (oldVersion < 4) await _createVoucherTables(db);
         if (oldVersion < 5) await db.execute('ALTER TABLE invoice_items ADD COLUMN unit_cost REAL');
+        if (oldVersion < 6) await _createWarehouseTables(db, migrateLegacyStock: true);
       },
     );
     return _db!;
@@ -95,9 +96,31 @@ class AppDatabase {
     await batch.commit(noResult: true);
     await _createAdvancedTables(db);
     await _createVoucherTables(db);
+    await _createWarehouseTables(db, migrateLegacyStock: true);
   }
 
-  Future<void> _createVoucherTables(DatabaseExecutor db) async {
+  Future<void> _createWarehouseTables(DatabaseExecutor db, {required bool migrateLegacyStock}) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS warehouses(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,location TEXT NOT NULL DEFAULT '',is_active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL)''');
+    await db.execute('''CREATE TABLE IF NOT EXISTS warehouse_stock(warehouse_id TEXT NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,product_id TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,quantity REAL NOT NULL DEFAULT 0 CHECK(quantity >= 0),updated_at TEXT NOT NULL,PRIMARY KEY(warehouse_id,product_id))''');
+    await db.execute('''CREATE TABLE IF NOT EXISTS stock_movements(id TEXT PRIMARY KEY,product_id TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,warehouse_id TEXT NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,movement_type TEXT NOT NULL CHECK(movement_type IN ('OPENING','PURCHASE','SALE','TRANSFER_IN','TRANSFER_OUT','ADJUSTMENT')),quantity REAL NOT NULL CHECK(quantity > 0),date TEXT NOT NULL,reference_id TEXT,notes TEXT NOT NULL DEFAULT '')''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_warehouse_stock_product ON warehouse_stock(product_id)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_stock_movements_warehouse_date ON stock_movements(warehouse_id,date)');
+    await db.insert('warehouses',{'id':'warehouse_main','name':'المستودع الرئيسي','location':'','is_active':1,'created_at':DateTime.now().toIso8601String()},conflictAlgorithm:ConflictAlgorithm.ignore);
+    if(migrateLegacyStock){
+      final products=await db.query('products');
+      for(final product in products){
+        final productId=product['id'] as String;
+        final found=await db.query('warehouse_stock',where:'warehouse_id=? AND product_id=?',whereArgs:['warehouse_main',productId],limit:1);
+        if(found.isEmpty){
+          final quantity=(product['quantity'] as num?)?.toDouble() ?? 0;
+          await db.insert('warehouse_stock',{'warehouse_id':'warehouse_main','product_id':productId,'quantity':quantity,'updated_at':DateTime.now().toIso8601String()});
+          if(quantity>0) await db.insert('stock_movements',{'id':'opening_${productId}_main','product_id':productId,'warehouse_id':'warehouse_main','movement_type':'OPENING','quantity':quantity,'date':DateTime.now().toIso8601String(),'notes':'ترحيل الرصيد السابق إلى المستودع الرئيسي'},conflictAlgorithm:ConflictAlgorithm.ignore);
+        }
+      }
+    }
+  }
+
+  Future<void> _createVoucherTables(DatabaseExecutor db) async {(DatabaseExecutor db) async {
     await db.execute('''CREATE TABLE IF NOT EXISTS vouchers(
       id TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE,
       type TEXT NOT NULL CHECK(type IN ('RECEIPT','PAYMENT')),
@@ -164,6 +187,8 @@ class AppDatabase {
     final db = await database;
     return db.transaction((txn) async {
       final result = await txn.insert('products', row);
+      await txn.insert('warehouse_stock',{'warehouse_id':'warehouse_main','product_id':row['id'],'quantity':quantity,'updated_at':DateTime.now().toIso8601String()});
+      if(quantity>0) await txn.insert('stock_movements',{'id':'opening_${row['id']}_main','product_id':row['id'],'warehouse_id':'warehouse_main','movement_type':'OPENING','quantity':quantity,'date':DateTime.now().toIso8601String(),'notes':'رصيد افتتاحي'});
       if (openingValue > 0) {
         final header = 'h_open_${row['id']}';
         await txn.insert('journal_headers', {'id':header,'date':DateTime.now().toIso8601String(),'description':'رصيد مخزون افتتاحي: ${row['name']}','tx_type':'INITIAL'});
@@ -171,6 +196,27 @@ class AppDatabase {
         await txn.insert('journal_lines', {'id':'${header}_2','header_id':header,'account_id':'acc_equity','debit':0,'credit':openingValue,'note':'مقابل رصيد المخزون الافتتاحي'});
       }
       return result;
+    });
+  }
+  Future<int> createWarehouse({required String name,String location=''}) async {
+    final value=name.trim(); if(value.isEmpty) throw Exception('اسم المستودع مطلوب');
+    return (await database).insert('warehouses',{'id':id(),'name':value,'location':location.trim(),'is_active':1,'created_at':DateTime.now().toIso8601String()});
+  }
+  Future<List<Map<String,Object?>>> warehouseBalances(String warehouseId) async => (await database).rawQuery('''SELECT p.id AS product_id,p.name,p.sku,p.cost,p.price,COALESCE(ws.quantity,0) AS quantity FROM products p LEFT JOIN warehouse_stock ws ON ws.product_id=p.id AND ws.warehouse_id=? ORDER BY p.name''',[warehouseId]);
+  Future<void> transferWarehouseStock({required String productId,required String fromWarehouseId,required String toWarehouseId,required double quantity,String notes=''}) async {
+    if(fromWarehouseId==toWarehouseId || !quantity.isFinite || quantity<=0) throw Exception('تحقق من المستودعين والكمية');
+    final db=await database; await db.transaction((txn) async {
+      final wh=await txn.query('warehouses',where:'id IN (?,?) AND is_active=1',whereArgs:[fromWarehouseId,toWarehouseId]);
+      if(wh.length!=2) throw Exception('يجب اختيار مستودعين نشطين');
+      final product=await txn.query('products',where:'id=?',whereArgs:[productId],limit:1); if(product.isEmpty) throw Exception('الصنف غير موجود');
+      final src=await txn.query('warehouse_stock',where:'warehouse_id=? AND product_id=?',whereArgs:[fromWarehouseId,productId],limit:1);
+      final available=src.isEmpty?0.0:(src.first['quantity'] as num).toDouble(); if(available+0.000001<quantity) throw Exception('الكمية المتاحة في المستودع المصدر غير كافية');
+      final dst=await txn.query('warehouse_stock',where:'warehouse_id=? AND product_id=?',whereArgs:[toWarehouseId,productId],limit:1); final destination=dst.isEmpty?0.0:(dst.first['quantity'] as num).toDouble();
+      final now=DateTime.now().toIso8601String(); final ref=id();
+      await txn.update('warehouse_stock',{'quantity':available-quantity,'updated_at':now},where:'warehouse_id=? AND product_id=?',whereArgs:[fromWarehouseId,productId]);
+      await txn.insert('warehouse_stock',{'warehouse_id':toWarehouseId,'product_id':productId,'quantity':destination+quantity,'updated_at':now},conflictAlgorithm:ConflictAlgorithm.replace);
+      await txn.insert('stock_movements',{'id':'${ref}_out','product_id':productId,'warehouse_id':fromWarehouseId,'movement_type':'TRANSFER_OUT','quantity':quantity,'date':now,'reference_id':ref,'notes':notes.trim()});
+      await txn.insert('stock_movements',{'id':'${ref}_in','product_id':productId,'warehouse_id':toWarehouseId,'movement_type':'TRANSFER_IN','quantity':quantity,'date':now,'reference_id':ref,'notes':notes.trim()});
     });
   }
   Future<int> addParty(Map<String,Object?> row) async {
@@ -673,8 +719,8 @@ class AppDatabase {
   Future<Map<String,dynamic>> exportAll() async {
     final db = await database;
     return db.transaction((txn) async {
-      final result = <String,dynamic>{'format':'nasser-soft-sqlite-backup','version':4,'createdAt':DateTime.now().toIso8601String()};
-      for (final table in ['accounts','parties','products','employees','invoices','invoice_items','journal_headers','journal_lines','settings','currencies','cashboxes','cashbox_transactions','learning_rules','vouchers']) {
+      final result = <String,dynamic>{'format':'nasser-soft-sqlite-backup','version':5,'createdAt':DateTime.now().toIso8601String()};
+      for (final table in ['accounts','parties','products','employees','invoices','invoice_items','journal_headers','journal_lines','settings','currencies','cashboxes','cashbox_transactions','learning_rules','vouchers','warehouses','warehouse_stock','stock_movements']) {
         result[table] = await txn.query(table);
       }
       return result;
@@ -682,9 +728,9 @@ class AppDatabase {
   }
 
   Future<void> importAll(Map<String,dynamic> data) async {
-    if (data['format'] != 'nasser-soft-sqlite-backup' || (data['version'] != 1 && data['version'] != 2 && data['version'] != 3 && data['version'] != 4)) throw Exception('ملف النسخة الاحتياطية غير مدعوم');
+    if (data['format'] != 'nasser-soft-sqlite-backup' || (data['version'] != 1 && data['version'] != 2 && data['version'] != 3 && data['version'] != 4 && data['version'] != 5)) throw Exception('ملف النسخة الاحتياطية غير مدعوم');
     final db = await database;
-    final tables = ['journal_lines','journal_headers','invoice_items','invoices','employees','products','parties','vouchers','cashbox_transactions','cashboxes','accounts','currencies','settings','learning_rules'];
+    final tables = ['journal_lines','journal_headers','invoice_items','invoices','employees','products','parties','vouchers','cashbox_transactions','cashboxes','warehouse_stock','stock_movements','warehouses','accounts','currencies','settings','learning_rules'];
     await db.transaction((txn) async {
       for (final table in tables) { await txn.delete(table); }
       for (final table in tables.reversed) {
@@ -694,6 +740,7 @@ class AppDatabase {
         }
       }
       await _createAdvancedTables(txn);
+      await _createWarehouseTables(txn,migrateLegacyStock:true);
     });
   }
 
