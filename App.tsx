@@ -25,6 +25,8 @@ const DEFAULT_ACCOUNTS: Account[] = [
   { id: 'acc_cash', name: 'نقدًا (الخزينة)', type: 'ASSET' },
   { id: 'acc_bank', name: 'بنك / تحويل', type: 'ASSET' },
   { id: 'acc_sales', name: 'مبيعات', type: 'INCOME' },
+  { id: 'acc_other_income', name: 'إيرادات أخرى', type: 'INCOME' },
+  { id: 'acc_opening_equity', name: 'رأس المال / الأرصدة الافتتاحية', type: 'EQUITY' },
   { id: 'acc_inventory', name: 'المخزون', type: 'ASSET' },
   { id: 'acc_receivable', name: 'العملاء (ذمم مدينة)', type: 'ASSET' },
   { id: 'acc_payable', name: 'الموردون (ذمم دائنة)', type: 'LIABILITY' },
@@ -34,6 +36,25 @@ const DEFAULT_ACCOUNTS: Account[] = [
   { id: 'acc_purchases', name: 'مشتريات', type: 'EXPENSE' },
   { id: 'acc_other_exp', name: 'أخرى', type: 'EXPENSE' },
 ];
+
+const validateJournalEntry = (entryLines: JournalLine[]): string | null => {
+  if (entryLines.length < 2) return 'القيد المحاسبي غير مكتمل.';
+  let debitTotal = 0;
+  let creditTotal = 0;
+  for (const line of entryLines) {
+    if (!Number.isFinite(line.debit) || !Number.isFinite(line.credit) ||
+      line.debit < 0 || line.credit < 0 ||
+      (line.debit > 0 && line.credit > 0) ||
+      (!line.debit && !line.credit) || !line.accountId || !line.headerId) {
+      return 'يحتوي القيد على مبلغ أو حساب غير صالح.';
+    }
+    debitTotal += line.debit;
+    creditTotal += line.credit;
+  }
+  return Math.abs(debitTotal - creditTotal) > 0.005
+    ? `القيد غير متوازن. المدين: ${debitTotal.toFixed(2)}، الدائن: ${creditTotal.toFixed(2)}.`
+    : null;
+};
 
 const DEFAULT_SETTINGS: CompanySettings = {
   name: 'Nasser Soft',
@@ -109,14 +130,30 @@ const App: React.FC = () => {
 
     accounts.filter(a => a.type === 'ASSET').forEach(a => assetBalances.set(a.id, 0));
 
+    const headerMap = new Map(headers.map(header => [header.id, header]));
+    let legacyOpeningEquity = 0;
+    const liabilityBalances = new Map<string, number>();
+    const equityBalances = new Map<string, number>();
+    accounts.filter(account => account.type === 'LIABILITY').forEach(account => liabilityBalances.set(account.id, 0));
+    accounts.filter(account => account.type === 'EQUITY').forEach(account => equityBalances.set(account.id, 0));
+
     lines.forEach(line => {
       const acc = accountMap.get(line.accountId);
       if (!acc) return;
+      const header = headerMap.get(line.headerId);
+      const isLegacyOpeningOffset = header?.txType === 'INITIAL' && line.accountId === 'acc_other_exp';
+      if (isLegacyOpeningOffset) {
+        legacyOpeningEquity += line.credit - line.debit;
+        return;
+      }
       if (acc.type === 'INCOME') totalIncome += (line.credit - line.debit);
       else if (acc.type === 'EXPENSE') totalExpense += (line.debit - line.credit);
       else if (acc.type === 'ASSET') {
-        const current = assetBalances.get(acc.id) || 0;
-        assetBalances.set(acc.id, current + (line.debit - line.credit));
+        assetBalances.set(acc.id, (assetBalances.get(acc.id) || 0) + line.debit - line.credit);
+      } else if (acc.type === 'LIABILITY') {
+        liabilityBalances.set(acc.id, (liabilityBalances.get(acc.id) || 0) + line.credit - line.debit);
+      } else if (acc.type === 'EQUITY') {
+        equityBalances.set(acc.id, (equityBalances.get(acc.id) || 0) + line.credit - line.debit);
       }
     });
 
@@ -156,15 +193,19 @@ const App: React.FC = () => {
       liabilities: [
         ...accounts
           .filter(account => account.type === 'LIABILITY' && account.id !== 'acc_payable')
-          .map(account => ({
-            name: account.name,
-            balance: lines
-              .filter(line => line.accountId === account.id)
-              .reduce((total, line) => total + line.credit - line.debit, 0)
-          })),
+          .map(account => ({ name: account.name, balance: liabilityBalances.get(account.id) || 0 })),
         { name: 'ديون للموردين', balance: totalPayables }
       ],
-      equity: []
+      equity: [
+        ...accounts.filter(account => account.type === 'EQUITY')
+          .map(account => ({ name: account.name, balance: equityBalances.get(account.id) || 0 })),
+        ...(legacyOpeningEquity !== 0
+          ? [{ name: 'أرصدة افتتاحية قديمة (مُعاد تصنيفها)', balance: legacyOpeningEquity }]
+          : []),
+        ...(totalIncome - totalExpense !== 0
+          ? [{ name: 'أرباح الفترة المحتجزة', balance: totalIncome - totalExpense }]
+          : [])
+      ]
     };
   }, [lines, accounts, parties, headers]);
 
@@ -200,7 +241,6 @@ const App: React.FC = () => {
         phone: '',
         initialBalance: 0
       };
-      setParties(prev => [...prev, partyObj]);
       currentPartyId = partyObj.id;
       newInvoice.partyId = currentPartyId;
     }
@@ -263,6 +303,18 @@ const App: React.FC = () => {
       });
     }
 
+    const journalError = validateJournalEntry(newLines);
+    if (journalError) {
+      alert(journalError + ' لم تُحفظ الفاتورة ولم تتغير بيانات المخزون.');
+      return;
+    }
+    if (!parties.some(party => party.id === currentPartyId)) {
+      setParties(prev => [...prev, {
+        id: currentPartyId!, name: newInvoice.partyName,
+        type: newInvoice.type === 'SALE' ? 'CUSTOMER' : 'SUPPLIER',
+        phone: '', initialBalance: 0
+      }]);
+    }
     setHeaders(prev => [header, ...prev]);
     setLines(prev => [...prev, ...newLines]);
     setInventory(updatedInventory);
@@ -271,6 +323,10 @@ const App: React.FC = () => {
   };
 
   const handleAddItemToWarehouse = (item: Omit<InventoryItem, 'id'>, supplierId?: string) => {
+    if (!item.name.trim() || ![item.price, item.cost, item.quantity].every(Number.isFinite) || item.price < 0 || item.cost < 0 || item.quantity < 0) {
+      alert('تحقق من اسم المنتج والسعر والتكلفة والكمية؛ يجب أن تكون القيم أرقاماً غير سالبة.');
+      return;
+    }
     const itemId = `item_${Date.now()}`;
     const newItem: InventoryItem = { ...item, id: itemId };
     setInventory(prev => [...prev, newItem]);
@@ -287,8 +343,10 @@ const App: React.FC = () => {
       const totalCost = newItem.quantity * newItem.cost;
       const newLines: JournalLine[] = [
         { id: `${headerId}_l1`, headerId, accountId: 'acc_inventory', debit: totalCost, credit: 0, note: 'جرد مخزني' },
-        { id: `${headerId}_l2`, headerId, accountId: 'acc_other_exp', debit: 0, credit: totalCost, note: 'رصيد مقابل' }
+        { id: `${headerId}_l2`, headerId, accountId: 'acc_opening_equity', debit: 0, credit: totalCost, note: 'رأس المال الافتتاحي للمخزون' }
       ];
+      const journalError = validateJournalEntry(newLines);
+      if (journalError) { alert(journalError); return; }
       setHeaders(prev => [header, ...prev]);
       setLines(prev => [...prev, ...newLines]);
     }
@@ -301,16 +359,24 @@ const App: React.FC = () => {
   };
 
   const addTransaction = (data: Omit<Transaction, 'id' | 'date'>) => {
+    if (!Number.isFinite(data.amount) || data.amount <= 0 || !data.description.trim()) {
+      alert('أدخل مبلغاً صحيحاً أكبر من صفر وبياناً للعملية.');
+      return;
+    }
     const headerId = `h_${Date.now()}`;
-    const header: JournalHeader = { id: headerId, date: new Date().toISOString(), description: data.description, txType: data.type };
-    const accAsset = accounts.find(a => a.name === data.method) || accounts[0];
-    const accCat = accounts.find(a => a.name === data.category) || accounts[accounts.length - 1];
-
+    const header: JournalHeader = { id: headerId, date: new Date().toISOString(), description: data.description.trim(), txType: data.type };
+    const assetAccountId = data.method === 'نقدًا (الخزينة)' ? 'acc_cash' : 'acc_bank';
+    const categoryAccountId = data.type === TransactionType.INCOME
+      ? (data.category === 'مبيعات' ? 'acc_sales' : 'acc_other_income')
+      : (data.category === 'مشتريات' ? 'acc_purchases' : 'acc_other_exp');
+    const newLines: JournalLine[] = [
+      { id: `${headerId}_l1`, headerId, accountId: assetAccountId, debit: data.type === TransactionType.INCOME ? data.amount : 0, credit: data.type === TransactionType.EXPENSE ? data.amount : 0 },
+      { id: `${headerId}_l2`, headerId, accountId: categoryAccountId, debit: data.type === TransactionType.EXPENSE ? data.amount : 0, credit: data.type === TransactionType.INCOME ? data.amount : 0 }
+    ];
+    const journalError = validateJournalEntry(newLines);
+    if (journalError) { alert(journalError); return; }
     setHeaders(prev => [header, ...prev]);
-    setLines(prev => [...prev, 
-      { id: `${headerId}_l1`, headerId, accountId: accAsset.id, debit: data.type === TransactionType.INCOME ? data.amount : 0, credit: data.type === TransactionType.EXPENSE ? data.amount : 0 },
-      { id: `${headerId}_l2`, headerId, accountId: accCat.id, debit: data.type === TransactionType.EXPENSE ? data.amount : 0, credit: data.type === TransactionType.INCOME ? data.amount : 0 }
-    ]);
+    setLines(prev => [...prev, ...newLines]);
     setActiveTab('transactions');
   };
 
