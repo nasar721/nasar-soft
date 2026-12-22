@@ -157,6 +157,10 @@ class AppDatabase {
     double taxRate = 0, String paymentMethod = 'cash', String notes = '',
   }) async {
     if (items.isEmpty) throw Exception('أضف صنفاً واحداً على الأقل');
+    if (type != 'SALE' && type != 'SUPPLY') throw Exception('نوع الفاتورة غير مدعوم');
+    if (!paid.isFinite || paid < 0 || !taxRate.isFinite || taxRate < 0 || taxRate > 100) {
+      throw Exception('تحقق من المبلغ المدفوع ونسبة الضريبة');
+    }
     final db = await database;
     await db.transaction((txn) async {
       double subtotal = 0, discount = 0, tax = 0;
@@ -165,13 +169,18 @@ class AppDatabase {
         final matches = await txn.query('products', where:'id = ?', whereArgs:[item['product_id']], limit:1);
         final product = matches.isEmpty ? null : matches.first;
         if (product == null) throw Exception('أحد الأصناف غير موجود');
-        final qty = (item['quantity'] as num).toDouble();
-        final price = (item['price'] as num).toDouble();
-        if (qty <= 0 || price < 0) throw Exception('تحقق من الكمية والسعر');
-        if (type == 'SALE' && (product['quantity'] as num) < qty) {
-          throw Exception('الكمية المتاحة من ${product['name']} غير كافية');
+        final qtyValue = item['quantity'];
+        final priceValue = item['price'];
+        if (qtyValue is! num || priceValue is! num) throw Exception('الكمية والسعر مطلوبان');
+        final qty = qtyValue.toDouble();
+        final price = priceValue.toDouble();
+        final discountValue = item['discount'] ?? 0;
+        if (discountValue is! num) throw Exception('قيمة الخصم غير صحيحة');
+        final lineDiscount = discountValue.toDouble();
+        if (!qty.isFinite || !price.isFinite || !lineDiscount.isFinite ||
+            qty <= 0 || price < 0 || lineDiscount < 0 || lineDiscount > qty * price) {
+          throw Exception('تحقق من الكمية والسعر والخصم');
         }
-        final lineDiscount = ((item['discount'] ?? 0) as num).toDouble();
         final base = qty * price;
         final lineTax = ((base - lineDiscount) * taxRate / 100);
         final lineTotal = base - lineDiscount + lineTax;
@@ -199,27 +208,46 @@ class AppDatabase {
         if (balance > 0) line('acc_receivable',balance,0,'المتبقي على العميل');
         line('acc_sales',0,subtotal-discount,'صافي المبيعات');
         if (tax > 0) line('acc_vat_out',0,tax,'ضريبة المخرجات');
-        double cogs = 0;
+        final stockByProduct = <String, Map<String, dynamic>>{};
         for (final n in normalized) {
           final product = n['product'] as Map<String,Object?>;
-          final qty = n['qty'] as double;
-          cogs += (product['cost'] as num).toDouble() * qty;
-          await txn.update('products', {'quantity':(product['quantity'] as num).toDouble()-qty}, where:'id = ?', whereArgs:[product['id']]);
+          final productId = product['id'] as String;
+          final aggregate = stockByProduct.putIfAbsent(productId, () => {
+            'product': product, 'quantity': 0.0, 'net_cost': 0.0,
+          });
+          aggregate['quantity'] = (aggregate['quantity'] as double) + (n['qty'] as double);
+          aggregate['net_cost'] = (aggregate['net_cost'] as double) +
+              ((n['qty'] as double) * (n['price'] as double)) - (n['discount'] as double);
         }
-        if (cogs > 0) { line('acc_cost_sales',cogs,0,'تكلفة البضاعة المباعة'); line('acc_inventory',0,cogs,'صرف من المخزون'); }
-      } else {
-        line('acc_inventory',subtotal-discount,0,'إضافة للمخزون');
-        if (tax > 0) line('acc_vat_in',tax,0,'ضريبة المدخلات');
-        if (paid > 0) line('acc_cash',0,paid,'المدفوع للمورد');
-        if (balance > 0) line('acc_payable',0,balance,'المتبقي للمورد');
-        for (final n in normalized) {
-          final product = n['product'] as Map<String,Object?>;
-          final oldQty = (product['quantity'] as num).toDouble();
-          final oldCost = (product['cost'] as num).toDouble();
-          final qty = n['qty'] as double, price = n['price'] as double;
-          final newQty = oldQty + qty;
-          final avg = newQty == 0 ? price : ((oldQty*oldCost)+(qty*price))/newQty;
-          await txn.update('products', {'quantity':newQty,'cost':avg}, where:'id = ?', whereArgs:[product['id']]);
+        if (type == 'SALE') {
+          double cogs = 0;
+          for (final aggregate in stockByProduct.values) {
+            final product = aggregate['product'] as Map<String,Object?>;
+            final qty = aggregate['quantity'] as double;
+            cogs += (product['cost'] as num).toDouble() * qty;
+            await txn.update('products', {
+              'quantity': (product['quantity'] as num).toDouble() - qty,
+            }, where:'id = ?', whereArgs:[product['id']]);
+          }
+          if (cogs > 0) {
+            line('acc_cost_sales',cogs,0,'تكلفة البضاعة المباعة');
+            line('acc_inventory',0,cogs,'صرف من المخزون');
+          }
+        } else {
+          line('acc_inventory',subtotal-discount,0,'إضافة للمخزون');
+          if (tax > 0) line('acc_vat_in',tax,0,'ضريبة المدخلات');
+          if (paid > 0) line('acc_cash',0,paid,'المدفوع للمورد');
+          if (balance > 0) line('acc_payable',0,balance,'المتبقي للمورد');
+          for (final aggregate in stockByProduct.values) {
+            final product = aggregate['product'] as Map<String,Object?>;
+            final oldQty = (product['quantity'] as num).toDouble();
+            final oldCost = (product['cost'] as num).toDouble();
+            final qty = aggregate['quantity'] as double;
+            final newQty = oldQty + qty;
+            final netCost = aggregate['net_cost'] as double;
+            final avg = newQty == 0 ? oldCost : ((oldQty*oldCost)+netCost)/newQty;
+            await txn.update('products', {'quantity':newQty,'cost':avg}, where:'id = ?', whereArgs:[product['id']]);
+          }
         }
       }
       await txn.insert('journal_headers', {'id':headerId,'date':DateTime.now().toIso8601String(),'description':'فاتورة ${type == 'SALE' ? 'مبيعات' : 'مشتريات'} $number','tx_type':type,'party_id':partyId,'invoice_id':invoiceId});
