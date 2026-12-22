@@ -64,7 +64,8 @@ class AppDatabase {
     await db.execute('''CREATE TABLE journal_lines(
       id TEXT PRIMARY KEY, header_id TEXT NOT NULL REFERENCES journal_headers(id) ON DELETE CASCADE,
       account_id TEXT NOT NULL, debit REAL NOT NULL DEFAULT 0,
-      credit REAL NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT ''
+      credit REAL NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
+      currency_code TEXT NOT NULL DEFAULT 'YER'
     )''');
     await db.execute('''CREATE TABLE settings(
       key TEXT PRIMARY KEY, value TEXT NOT NULL
@@ -243,9 +244,13 @@ class AppDatabase {
   }
 
   Future<int> createCashbox({required String name, required String currencyCode, double openingBalance = 0}) async {
-    if (name.trim().isEmpty || openingBalance < 0) throw Exception('تحقق من اسم الصندوق ورصيده الافتتاحي');
+    if (name.trim().isEmpty || !openingBalance.isFinite || openingBalance < 0) {
+      throw Exception('تحقق من اسم الصندوق ورصيده الافتتاحي');
+    }
     final db = await database;
     return db.transaction((txn) async {
+      final currency = await txn.query('currencies', where: 'code = ?', whereArgs: [currencyCode], limit: 1);
+      if (currency.isEmpty) throw Exception('العملة المحددة غير معرفة في إعدادات العملات');
       final boxId = id();
       final accountId = 'acc_box_$boxId';
       await txn.insert('accounts', {'id':accountId,'name':'صندوق: ${name.trim()}','type':'ASSET'});
@@ -268,18 +273,26 @@ class AppDatabase {
   }
 
   Future<List<Map<String,Object?>>> accountsForCashbox() async =>
-      (await database).query('accounts', where: "id NOT IN ('acc_cash','acc_bank')", orderBy: 'name');
+      (await database).rawQuery("""SELECT a.* FROM accounts a
+        WHERE a.id NOT IN ('acc_cash','acc_bank')
+        AND a.id NOT IN (SELECT account_id FROM cashboxes)
+        ORDER BY a.name""");
 
   Future<void> recordCashboxMovement({required String cashboxId, required String direction,
     required double amount, required String description, required String contraAccountId,
     bool rememberClassification = false}) async {
-    if (amount <= 0 || (direction != 'IN' && direction != 'OUT')) throw Exception('قيمة الحركة أو نوعها غير صحيح');
+    if (!amount.isFinite || amount <= 0 || (direction != 'IN' && direction != 'OUT')) {
+      throw Exception('قيمة الحركة أو نوعها غير صحيح');
+    }
     final db = await database;
     await db.transaction((txn) async {
       final boxes = await txn.query('cashboxes', where:'id = ? AND is_active = 1', whereArgs:[cashboxId], limit:1);
       if (boxes.isEmpty) throw Exception('الصندوق غير موجود أو غير نشط');
       final accounts = await txn.query('accounts', where:'id = ?', whereArgs:[contraAccountId], limit:1);
-      if (accounts.isEmpty || contraAccountId == boxes.first['account_id']) throw Exception('الحساب المقابل غير صالح');
+      final otherCashboxes = await txn.query('cashboxes', where:'account_id = ?', whereArgs:[contraAccountId], limit:1);
+      if (accounts.isEmpty || contraAccountId == boxes.first['account_id'] || otherCashboxes.isNotEmpty) {
+        throw Exception('الحساب المقابل غير صالح؛ تحويل الأموال بين الصناديق يحتاج عملية تحويل مخصصة');
+      }
       final headerId = 'h_${id()}';
       final now = DateTime.now().toIso8601String();
       final cashAccount = boxes.first['account_id'] as String;
