@@ -211,6 +211,12 @@ class _HomePageState extends State<HomePage> {
       const Text('الصناديق المالية', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
       const Text('كل صندوق مرتبط بحساب مستقل وقيوده محفوظة في دفتر اليومية.'),
       const SizedBox(height: 10),
+      if (cashboxes.length > 1)
+        Align(alignment: AlignmentDirectional.centerStart, child: OutlinedButton.icon(
+          onPressed: transferCashboxes,
+          icon: const Icon(Icons.swap_horiz),
+          label: const Text('تحويل بين الصناديق'),
+        )),
       if (cashboxes.isEmpty) const Text('لا توجد صناديق. أنشئ الصندوق الأول.'),
       for (final box in cashboxes)
         Card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -312,6 +318,99 @@ class _HomePageState extends State<HomePage> {
         await refresh();
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تسجيل الحركة والقيد المتوازن.')));
       } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()))); }
+    }
+  }
+
+  Future<void> transferCashboxes() async {
+    final eligible = <String, List<Map<String,Object?>>>{};
+    for (final box in cashboxes) {
+      final currency = box['currency_code'].toString();
+      eligible.putIfAbsent(currency, () => []).add(box);
+    }
+    final currencies = eligible.keys.where((code) => eligible[code]!.length > 1).toList();
+    if (currencies.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('يلزم وجود صندوقين على الأقل بالعملة نفسها للتحويل المباشر.')),
+      );
+      return;
+    }
+    final amount = TextEditingController();
+    final description = TextEditingController();
+    String currency = currencies.first;
+    String fromId = eligible[currency]!.first['id'].toString();
+    String toId = eligible[currency]![1]['id'].toString();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(builder: (c, set) {
+        final options = eligible[currency]!;
+        if (!options.any((box) => box['id'].toString() == fromId)) fromId = options.first['id'].toString();
+        if (!options.any((box) => box['id'].toString() == toId) || toId == fromId) {
+          toId = options.firstWhere((box) => box['id'].toString() != fromId)['id'].toString();
+        }
+        return AlertDialog(
+          title: const Text('تحويل بين الصناديق'),
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            DropdownButtonFormField<String>(
+              initialValue: currency,
+              decoration: const InputDecoration(labelText: 'العملة'),
+              items: currencies.map((code) => DropdownMenuItem(value: code, child: Text(code))).toList(),
+              onChanged: (value) => set(() {
+                currency = value ?? currency;
+                fromId = eligible[currency]!.first['id'].toString();
+                toId = eligible[currency]![1]['id'].toString();
+              }),
+            ),
+            DropdownButtonFormField<String>(
+              initialValue: fromId,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'من الصندوق'),
+              items: options.map((box) => DropdownMenuItem(
+                value: box['id'].toString(),
+                child: Text(box['name'].toString(), overflow: TextOverflow.ellipsis),
+              )).toList(),
+              onChanged: (value) => set(() {
+                fromId = value ?? fromId;
+                if (toId == fromId) {
+                  toId = options.firstWhere((box) => box['id'].toString() != fromId)['id'].toString();
+                }
+              }),
+            ),
+            DropdownButtonFormField<String>(
+              initialValue: toId,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'إلى الصندوق'),
+              items: options.where((box) => box['id'].toString() != fromId).map((box) => DropdownMenuItem(
+                value: box['id'].toString(),
+                child: Text(box['name'].toString(), overflow: TextOverflow.ellipsis),
+              )).toList(),
+              onChanged: (value) => set(() => toId = value ?? toId),
+            ),
+            field(amount, 'المبلغ', number: true),
+            field(description, 'البيان / الوصف'),
+            const Text('سيُسجّل التحويل بقيد مزدوج وحركتين مترابطتين في سجل الصندوقين.'),
+          ])),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('تنفيذ التحويل')),
+          ],
+        );
+      }),
+    );
+    if (ok == true) {
+      try {
+        await db.transferCashboxFunds(
+          fromCashboxId: fromId,
+          toCashboxId: toId,
+          amount: double.tryParse(amount.text) ?? 0,
+          description: description.text,
+        );
+        await refresh();
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم التحويل وتسجيل القيد في الصندوقين.')),
+        );
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
     }
   }
 
