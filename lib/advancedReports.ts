@@ -1,6 +1,6 @@
 import type { Account, Invoice, JournalHeader, JournalLine } from "../types.ts";
 
-export type ReportPeriod = "all" | "this_month" | "last_month" | "last_3m" | "this_year";
+export type ReportPeriod = "all" | "this_month" | "last_month" | "last_3m" | "this_year" | "custom";
 
 function parseLocalDate(value: string): Date | null {
   if (!value) return null;
@@ -17,6 +17,8 @@ function parseLocalDate(value: string): Date | null {
 export function filterHeadersByPeriod(
   headers: JournalHeader[],
   period: ReportPeriod,
+  customFrom?: string,
+  customTo?: string,
   now = new Date()
 ): JournalHeader[] {
   if (period === "all") return headers;
@@ -31,9 +33,13 @@ export function filterHeadersByPeriod(
   } else if (period === "last_3m") {
     start = new Date(now.getFullYear(), now.getMonth() - 2, 1);
     end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-  } else {
+  } else if (period === "this_year") {
     start = new Date(now.getFullYear(), 0, 1);
     end = new Date(now.getFullYear() + 1, 0, 1);
+  } else {
+    start = customFrom ? parseLocalDate(customFrom) || new Date(0) : new Date(0);
+    const customEnd = customTo ? parseLocalDate(customTo) : null;
+    end = customEnd ? new Date(customEnd.getFullYear(), customEnd.getMonth(), customEnd.getDate() + 1) : new Date(8640000000000000);
   }
   return headers.filter((header) => {
     const date = parseLocalDate(header.date);
