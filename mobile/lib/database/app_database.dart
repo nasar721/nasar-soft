@@ -604,7 +604,7 @@ class AppDatabase {
         SUM(ii.quantity) AS sold_quantity,
         SUM(ii.total - COALESCE(ii.tax_amount, 0)) AS net_sales,
         CASE WHEN SUM(ii.quantity) > 0
-          THEN SUM(ii.total) / SUM(ii.quantity) ELSE 0 END AS average_sale_price,
+          THEN SUM(ii.total - COALESCE(ii.tax_amount, 0)) / SUM(ii.quantity) ELSE 0 END AS average_sale_price,
         SUM(ii.quantity * COALESCE(ii.unit_cost, p.cost, 0)) AS estimated_cost,
         SUM(CASE WHEN ii.unit_cost IS NULL THEN ii.quantity ELSE 0 END) AS legacy_quantity,
         SUM(ii.quantity) AS total_quantity
@@ -614,7 +614,7 @@ class AppDatabase {
       WHERE i.type = 'SALE'
       GROUP BY ii.product_id, ii.name
       HAVING SUM(ii.quantity) > 0
-      ORDER BY SUM(ii.total) DESC
+      ORDER BY SUM(ii.total - COALESCE(ii.tax_amount, 0)) DESC
     ''');
     final result = <Map<String,Object?>>[];
     for (final row in rows) {
