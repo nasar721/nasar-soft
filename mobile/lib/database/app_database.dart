@@ -465,10 +465,13 @@ class AppDatabase {
       SUM(CASE WHEN type='SALE' THEN total ELSE 0 END) AS sales,
       SUM(CASE WHEN type='SUPPLY' THEN total ELSE 0 END) AS purchases,
       COUNT(*) AS invoice_count FROM invoices GROUP BY substr(date,1,7) ORDER BY month DESC LIMIT 12''');
-    final movements = await db.rawQuery('''SELECT currency_code,
-      SUM(CASE WHEN direction='IN' THEN amount ELSE 0 END) AS cash_in,
-      SUM(CASE WHEN direction='OUT' THEN amount ELSE 0 END) AS cash_out
-      FROM cashbox_transactions GROUP BY currency_code ORDER BY currency_code''');
+    final movements = await db.rawQuery('''SELECT t.currency_code,
+      SUM(CASE WHEN t.direction='IN' THEN t.amount ELSE 0 END) AS cash_in,
+      SUM(CASE WHEN t.direction='OUT' THEN t.amount ELSE 0 END) AS cash_out
+      FROM cashbox_transactions t
+      LEFT JOIN journal_headers h ON h.id=t.journal_header_id
+      WHERE COALESCE(h.tx_type,'') <> 'TRANSFER'
+      GROUP BY t.currency_code ORDER BY t.currency_code''');
     return {'monthly':monthly,'cash_movements':movements};
   }
 
