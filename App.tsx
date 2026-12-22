@@ -209,7 +209,7 @@ const App: React.FC = () => {
     };
   }, [lines, accounts, parties, headers]);
 
-  const handleCreateInvoice = (newInvoice: Invoice) => {
+  const handleCreateInvoice = (newInvoice: Invoice): boolean => {
     const invoiceAmounts = [newInvoice.subtotal, newInvoice.totalDiscount, newInvoice.totalTax, newInvoice.total, newInvoice.paidAmount];
     if (invoiceAmounts.some(value => !Number.isFinite(value) || value < 0) ||
         newInvoice.total <= 0 || newInvoice.totalDiscount > newInvoice.subtotal ||
@@ -219,17 +219,17 @@ const App: React.FC = () => {
           !Number.isFinite(item.price) || item.price < 0 || !Number.isFinite(item.discount) ||
           item.discount < 0 || !Number.isFinite(item.taxAmount) || item.taxAmount < 0)) {
       alert('بيانات الفاتورة أو إجمالياتها غير صحيحة؛ لم يتم حفظها.');
-      return;
-    }
+      return false;
+}
     if (!Number.isFinite(newInvoice.paidAmount) || newInvoice.paidAmount < 0 || newInvoice.paidAmount > newInvoice.total) {
       alert('المبلغ المدفوع يجب أن يكون بين صفر وإجمالي الفاتورة.');
-      return;
-    }
+      return false;
+}
     const missingProduct = newInvoice.items.find(item => !inventory.some(row => row.id === item.productId));
     if (missingProduct) {
       alert(`المنتج غير موجود في المخزون: ${missingProduct.name}`);
-      return;
-    }
+      return false;
+}
     if (newInvoice.type === 'SALE') {
       const insufficient = newInvoice.items.find(item => {
         const product = inventory.find(row => row.id === item.productId);
@@ -238,8 +238,8 @@ const App: React.FC = () => {
       if (insufficient) {
         const product = inventory.find(row => row.id === insufficient.productId);
         alert(product ? `الكمية المتاحة من ${product.name} هي ${product.quantity} فقط.` : 'يوجد منتج غير موجود في المخزون.');
-        return;
-      }
+      return false;
+}
     }
     newInvoice.balanceAmount = Math.max(0, newInvoice.total - newInvoice.paidAmount);
     const headerId = `h_inv_${newInvoice.id}`;
@@ -319,8 +319,8 @@ const App: React.FC = () => {
     const journalError = validateJournalEntry(postedLines);
     if (journalError) {
       alert(journalError + ' لم تُحفظ الفاتورة ولم تتغير بيانات المخزون.');
-      return;
-    }
+      return false;
+}
     if (!parties.some(party => party.id === currentPartyId)) {
       setParties(prev => [...prev, {
         id: currentPartyId!, name: newInvoice.partyName,
@@ -333,6 +333,7 @@ const App: React.FC = () => {
     setInventory(updatedInventory);
     setInvoices(prev => [newInvoice, ...prev]);
     setActiveTab('transactions');
+    return true;
   };
 
   const handleAddItemToWarehouse = (item: Omit<InventoryItem, 'id'>, supplierId?: string) => {
