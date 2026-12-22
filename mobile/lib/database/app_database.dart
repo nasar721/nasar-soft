@@ -257,54 +257,52 @@ class AppDatabase {
       void line(String account,double debit,double credit,String note) {
         journal.add({'id':'${headerId}_${lineNo++}','header_id':headerId,'account_id':account,'debit':debit,'credit':credit,'note':note});
       }
+      final stockByProduct = <String, Map<String, dynamic>>{};
+      for (final n in normalized) {
+        final product = n['product'] as Map<String,Object?>;
+        final productId = product['id'] as String;
+        final aggregate = stockByProduct.putIfAbsent(productId, () => {
+          'product': product, 'quantity': 0.0, 'net_cost': 0.0,
+        });
+        aggregate['quantity'] = (aggregate['quantity'] as double) + (n['qty'] as double);
+        aggregate['net_cost'] = (aggregate['net_cost'] as double) +
+            ((n['qty'] as double) * (n['price'] as double)) - (n['discount'] as double);
+      }
       if (type == 'SALE') {
         if (paid > 0) line('acc_cash',paid,0,'المقبوض من الفاتورة');
         if (balance > 0) line('acc_receivable',balance,0,'المتبقي على العميل');
         line('acc_sales',0,subtotal-discount,'صافي المبيعات');
         if (tax > 0) line('acc_vat_out',0,tax,'ضريبة المخرجات');
-        final stockByProduct = <String, Map<String, dynamic>>{};
-        for (final n in normalized) {
-          final product = n['product'] as Map<String,Object?>;
-          final productId = product['id'] as String;
-          final aggregate = stockByProduct.putIfAbsent(productId, () => {
-            'product': product, 'quantity': 0.0, 'net_cost': 0.0,
-          });
-          aggregate['quantity'] = (aggregate['quantity'] as double) + (n['qty'] as double);
-          aggregate['net_cost'] = (aggregate['net_cost'] as double) +
-              ((n['qty'] as double) * (n['price'] as double)) - (n['discount'] as double);
+        double cogs = 0;
+        for (final aggregate in stockByProduct.values) {
+          final product = aggregate['product'] as Map<String,Object?>;
+          final qty = aggregate['quantity'] as double;
+          if ((product['quantity'] as num).toDouble() < qty) {
+            throw Exception('الكمية الإجمالية المطلوبة من ${product['name']} غير متاحة في المخزون');
+          }
+          cogs += (product['cost'] as num).toDouble() * qty;
+          await txn.update('products', {
+            'quantity': (product['quantity'] as num).toDouble() - qty,
+          }, where:'id = ?', whereArgs:[product['id']]);
         }
-        if (type == 'SALE') {
-          double cogs = 0;
-          for (final aggregate in stockByProduct.values) {
-            final product = aggregate['product'] as Map<String,Object?>;
-            final qty = aggregate['quantity'] as double;
-            if ((product['quantity'] as num).toDouble() < qty) {
-              throw Exception('الكمية الإجمالية المطلوبة من ${product['name']} غير متاحة في المخزون');
-            }
-            cogs += (product['cost'] as num).toDouble() * qty;
-            await txn.update('products', {
-              'quantity': (product['quantity'] as num).toDouble() - qty,
-            }, where:'id = ?', whereArgs:[product['id']]);
-          }
-          if (cogs > 0) {
-            line('acc_cost_sales',cogs,0,'تكلفة البضاعة المباعة');
-            line('acc_inventory',0,cogs,'صرف من المخزون');
-          }
-        } else {
-          line('acc_inventory',subtotal-discount,0,'إضافة للمخزون');
-          if (tax > 0) line('acc_vat_in',tax,0,'ضريبة المدخلات');
-          if (paid > 0) line('acc_cash',0,paid,'المدفوع للمورد');
-          if (balance > 0) line('acc_payable',0,balance,'المتبقي للمورد');
-          for (final aggregate in stockByProduct.values) {
-            final product = aggregate['product'] as Map<String,Object?>;
-            final oldQty = (product['quantity'] as num).toDouble();
-            final oldCost = (product['cost'] as num).toDouble();
-            final qty = aggregate['quantity'] as double;
-            final newQty = oldQty + qty;
-            final netCost = aggregate['net_cost'] as double;
-            final avg = newQty == 0 ? oldCost : ((oldQty*oldCost)+netCost)/newQty;
-            await txn.update('products', {'quantity':newQty,'cost':avg}, where:'id = ?', whereArgs:[product['id']]);
-          }
+        if (cogs > 0) {
+          line('acc_cost_sales',cogs,0,'تكلفة البضاعة المباعة');
+          line('acc_inventory',0,cogs,'صرف من المخزون');
+        }
+      } else {
+        line('acc_inventory',subtotal-discount,0,'إضافة للمخزون');
+        if (tax > 0) line('acc_vat_in',tax,0,'ضريبة المدخلات');
+        if (paid > 0) line('acc_cash',0,paid,'المدفوع للمورد');
+        if (balance > 0) line('acc_payable',0,balance,'المتبقي للمورد');
+        for (final aggregate in stockByProduct.values) {
+          final product = aggregate['product'] as Map<String,Object?>;
+          final oldQty = (product['quantity'] as num).toDouble();
+          final oldCost = (product['cost'] as num).toDouble();
+          final qty = aggregate['quantity'] as double;
+          final newQty = oldQty + qty;
+          final netCost = aggregate['net_cost'] as double;
+          final avg = newQty == 0 ? oldCost : ((oldQty*oldCost)+netCost)/newQty;
+          await txn.update('products', {'quantity':newQty,'cost':avg}, where:'id = ?', whereArgs:[product['id']]);
         }
       }
       await txn.insert('journal_headers', {'id':headerId,'date':DateTime.now().toIso8601String(),'description':'فاتورة ${type == 'SALE' ? 'مبيعات' : 'مشتريات'} $number','tx_type':type,'party_id':partyId,'invoice_id':invoiceId});
