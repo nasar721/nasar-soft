@@ -122,8 +122,8 @@ class _HomePageState extends State<HomePage> {
           leading: CircleAvatar(backgroundColor: v['type'] == 'RECEIPT' ? Colors.teal.shade50 : Colors.orange.shade50,
             child: Icon(v['type'] == 'RECEIPT' ? Icons.call_received : Icons.call_made,
               color: v['type'] == 'RECEIPT' ? Colors.teal : Colors.deepOrange)),
-          title: Text('\${v['number']} • \${v['party_name']}'),
-          subtitle: Text('\${v['type'] == 'RECEIPT' ? 'سند قبض' : 'سند صرف'} • \${v['cashbox_name'] ?? ''} • \${v['date']}'),
+          title: Text('${v['number']} • ${v['party_name']}'),
+          subtitle: Text('${v['type'] == 'RECEIPT' ? 'سند قبض' : 'سند صرف'} • ${v['cashbox_name'] ?? ''} • ${v['date']}'),
           trailing: Text(money(v['amount']), style: const TextStyle(fontWeight: FontWeight.bold)),
         )),
     ]),
@@ -174,7 +174,7 @@ class _HomePageState extends State<HomePage> {
     for (final invoice in invoices) {
       final balance = (invoice['balance_amount'] as num?)?.toDouble() ?? 0;
       if (balance <= 0.01) continue;
-      final date = DateTime.tryParse('${invoice['date'] ?? ''${');
+      final date = DateTime.tryParse(invoice['date']?.toString() ?? '');
       if (date == null) continue;
       final age = today.difference(DateTime(date.year, date.month, date.day)).inDays;
       final index = age <= 30 ? 0 : age <= 60 ? 1 : age <= 90 ? 2 : 3;
@@ -194,12 +194,12 @@ class _HomePageState extends State<HomePage> {
             Icon(integrityIssues.isEmpty ? Icons.verified_outlined : Icons.warning_amber_rounded,
               color: integrityIssues.isEmpty ? Colors.green.shade800 : Colors.deepOrange),
             const SizedBox(width: 8),
-            Expanded(child: Text(integrityIssues.isEmpty ? 'فحص القيود: لا توجد فروقات ظاهرة' : 'تنبيه: توجد ${integrityIssues.length قيود تحتاج مراجعة',
+            Expanded(child: Text(integrityIssues.isEmpty ? 'فحص القيود: لا توجد فروقات ظاهرة' : 'تنبيه: توجد ${integrityIssues.length} قيود تحتاج مراجعة',
               style: const TextStyle(fontWeight: FontWeight.bold))),
           ]),
           for (final issue in integrityIssues.take(5))
-            Padding(padding: const EdgeInsets.only(top: 6), child: Text('${issue['date'] • ${issue['description'] • ${issue['currency_code'] • مدين: ${money(issue['debit_total']) / دائن: ${money(issue['credit_total'])')),
-          if (integrityIssues.length > 5) Text('وهناك ${integrityIssues.length - 5 قيود أخرى.'),
+            Padding(padding: const EdgeInsets.only(top: 6), child: Text('${issue['date']} • ${issue['description']} • ${issue['currency_code']} • مدين: ${money(issue['debit_total'])} / دائن: ${money(issue['credit_total'])}')),
+          if (integrityIssues.length > 5) Text('وهناك ${integrityIssues.length - 5} قيود أخرى.'),
         ]))),
       const SizedBox(height: 12),
       for (final entry in <String, Object?>{
@@ -207,36 +207,36 @@ class _HomePageState extends State<HomePage> {
         'صافي الربح التقديري': stats['profit'], 'قيمة المخزون بالتكلفة': stats['stock'],
         'مستحقات العملاء': stats['receivable'], 'مستحقات الموردين': stats['payable'], 'عدد الفواتير': stats['invoices'],
       }.entries)
-        Card(child: ListTile(title: Text(entry.key), trailing: Text(entry.value is num ? money(entry.value) : '${entry.value ?? 0', style: const TextStyle(fontWeight: FontWeight.bold)))),
+        Card(child: ListTile(title: Text(entry.key), trailing: Text(entry.value is num ? money(entry.value) : '${entry.value ?? 0}', style: const TextStyle(fontWeight: FontWeight.bold)))), 
       const SizedBox(height: 16),
       const Text('أعمار الديون', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
       const Padding(padding: EdgeInsets.only(top: 4, bottom: 8),
         child: Text('التصنيف محسوب من تاريخ الفاتورة؛ لا يوجد تاريخ استحقاق مستقل محفوظ حاليًا.', style: TextStyle(color: Colors.black54, fontSize: 12))),
       Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('ذمم العملاء: ${money(receivable)', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.teal)),
-        Text('المتأخر أكثر من 30 يومًا: ${money(lateReceivable)'),
+        Text('ذمم العملاء: ${money(receivable)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.teal)),
+        Text('المتأخر أكثر من 30 يومًا: ${money(lateReceivable)}'),
         const Divider(),
-        Text('ذمم الموردين: ${money(payable)', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.deepOrange)),
-        Text('المتأخر أكثر من 30 يومًا: ${money(latePayable)'),
+        Text('ذمم الموردين: ${money(payable)}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.deepOrange)),
+        Text('المتأخر أكثر من 30 يومًا: ${money(latePayable)}'),
       ]))),
       for (final bucket in buckets)
-        Card(child: ListTile(title: Text('${bucket['label']'), subtitle: Text('عدد الفواتير: ${bucket['count']'),
+        Card(child: ListTile(title: Text('${bucket['label']}'), subtitle: Text('عدد الفواتير: ${bucket['count']}'),
           trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text('عملاء: ${money(bucket['receivable'])', style: const TextStyle(color: Colors.teal, fontWeight: FontWeight.bold)),
-            Text('موردون: ${money(bucket['payable'])', style: const TextStyle(color: Colors.deepOrange, fontWeight: FontWeight.bold)),
+            Text('عملاء: ${money(bucket['receivable'])}', style: const TextStyle(color: Colors.teal, fontWeight: FontWeight.bold)),
+            Text('موردون: ${money(bucket['payable'])}', style: const TextStyle(color: Colors.deepOrange, fontWeight: FontWeight.bold)),
           ]))),
       const SizedBox(height: 16),
       const Text('حركات الصناديق حسب العملة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
       for (final movement in (advanced['cash_movements'] as List? ?? const []))
-        Card(child: ListTile(title: Text('${movement['currency_code']'),
-          subtitle: Text('إيداعات: ${money(movement['cash_in'])'),
-          trailing: Text('صرف: ${money(movement['cash_out'])', style: const TextStyle(fontWeight: FontWeight.bold)))),
+        Card(child: ListTile(title: Text('${movement['currency_code']}'),
+          subtitle: Text('إيداعات: ${money(movement['cash_in'])}'),
+          trailing: Text('صرف: ${money(movement['cash_out'])}', style: const TextStyle(fontWeight: FontWeight.bold)))), 
       const SizedBox(height: 16),
       const Text('ملخص شهري — آخر 12 شهرًا', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
       if (monthly.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد بيانات شهرية كافية بعد.')),
       for (final row in monthly)
-        Card(child: ListTile(title: Text('${row['month']'),
-          subtitle: Text('فواتير: ${row['invoice_count'] • مشتريات: ${money(row['purchases'])'),
+        Card(child: ListTile(title: Text('${row['month']}'),
+          subtitle: Text('فواتير: ${row['invoice_count']} • مشتريات: ${money(row['purchases'])}'),
           trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
             const Text('المبيعات'), Text(money(row['sales']), style: const TextStyle(fontWeight: FontWeight.bold)),
           ]))),
@@ -329,7 +329,7 @@ class _HomePageState extends State<HomePage> {
           onChanged: (v) => set(() => credit = v ?? credit)),
         field(amount, 'المبلغ', number: true),
         DropdownButtonFormField<String>(initialValue: currency, decoration: const InputDecoration(labelText: 'العملة'),
-          items: currencies.map((x) => DropdownMenuItem(value: x['code'].toString(), child: Text('\${x['name']} (\${x['code']})'))).toList(),
+          items: currencies.map((x) => DropdownMenuItem(value: x['code'].toString(), child: Text('${x['name']} (${x['code']})'))).toList(),
           onChanged: (v) => set(() => currency = v ?? currency)),
       ])),
       actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
@@ -370,13 +370,13 @@ class _HomePageState extends State<HomePage> {
             onChanged: (v) => set(() { type = v ?? 'RECEIPT'; partyId = ''; invoiceId = ''; })),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(initialValue: boxId, isExpanded: true, decoration: const InputDecoration(labelText: 'الصندوق'),
-            items: cashboxes.map((b) => DropdownMenuItem(value: b['id'].toString(), child: Text('\${b['name']} • \${b['currency_code']}'))).toList(),
+            items: cashboxes.map((b) => DropdownMenuItem(value: b['id'].toString(), child: Text('${b['name']} • ${b['currency_code']}'))).toList(),
             onChanged: (v) => set(() => boxId = v ?? boxId)),
           DropdownButtonFormField<String>(initialValue: partyId.isEmpty ? null : partyId, isExpanded: true, decoration: const InputDecoration(labelText: 'العميل / المورد (اختياري عند ربط فاتورة)'),
             items: eligibleParties.map((p) => DropdownMenuItem(value: p['id'].toString(), child: Text(p['name'].toString()))).toList(),
             onChanged: (v) => set(() { partyId = v ?? ''; invoiceId = ''; })),
           DropdownButtonFormField<String>(initialValue: invoiceId.isEmpty ? null : invoiceId, isExpanded: true, decoration: const InputDecoration(labelText: 'الفاتورة المرتبطة (اختياري)'),
-            items: eligibleInvoices.map((i) => DropdownMenuItem(value: i['id'].toString(), child: Text('\${i['number']} • متبقي \${money(i['balance_amount'])}'))).toList(),
+            items: eligibleInvoices.map((i) => DropdownMenuItem(value: i['id'].toString(), child: Text('${i['number']} • متبقي ${money(i['balance_amount'])}'))).toList(),
             onChanged: (v) => set(() => invoiceId = v ?? '')),
           field(amount, 'المبلغ', number: true),
           DropdownButtonFormField<String>(initialValue: method, decoration: const InputDecoration(labelText: 'طريقة الدفع'),
