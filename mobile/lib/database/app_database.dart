@@ -574,6 +574,30 @@ class AppDatabase {
       (await database).rawQuery('''SELECT l.*, a.name AS account_name FROM learning_rules l
         LEFT JOIN accounts a ON a.id=l.account_id ORDER BY l.use_count DESC, l.updated_at DESC''');
 
+  /// ملخص التقارير الشهرية وحركات الصناديق، مع فصل حركات النقد حسب العملة.
+  Future<Map<String, dynamic>> advancedReport() async {
+    final db = await database;
+    final monthly = await db.rawQuery("""
+      SELECT strftime('%Y-%m', date) AS month,
+        COUNT(*) AS invoice_count,
+        COALESCE(SUM(CASE WHEN type = 'SALE' THEN total ELSE 0 END), 0) AS sales,
+        COALESCE(SUM(CASE WHEN type = 'SUPPLY' THEN total ELSE 0 END), 0) AS purchases
+      FROM invoices
+      WHERE date >= date('now', 'start of month', '-11 months')
+      GROUP BY strftime('%Y-%m', date)
+      ORDER BY month
+    """);
+    final cashMovements = await db.rawQuery("""
+      SELECT currency_code,
+        COALESCE(SUM(CASE WHEN direction = 'IN' THEN amount ELSE 0 END), 0) AS cash_in,
+        COALESCE(SUM(CASE WHEN direction = 'OUT' THEN amount ELSE 0 END), 0) AS cash_out
+      FROM cashbox_transactions
+      GROUP BY currency_code
+      ORDER BY currency_code
+    """);
+    return {'monthly': monthly, 'cash_movements': cashMovements};
+  }
+
   /// تحليل الربحية بتكلفة الوحدة المحفوظة وقت البيع، مع تمييز السجلات القديمة.
   Future<List<Map<String,Object?>>> profitMarginAnalysis({int limit = 8}) async {
     final db = await database;
