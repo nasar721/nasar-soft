@@ -312,7 +312,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> createJournalEntry() async {
     final journalAccounts = await db.rows('accounts', orderBy: 'name');
     final currencies = await db.rows('currencies', orderBy: 'code');
-    if (journalAccounts.length < 2 || currencies.isEmpty) return;
+    if (journalAccounts.length < 2 || currencies.isEmpty || !mounted) return;
     String debit = journalAccounts.first['id'].toString();
     String credit = journalAccounts.firstWhere((a) => a['id'].toString() != debit)['id'].toString();
     String currency = currencies.first['code'].toString();
