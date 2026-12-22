@@ -121,7 +121,7 @@ class _HomePageState extends State<HomePage> {
         '--------------------------------',
         'تم إنشاء المستند بواسطة ناصر سوفت',
       ];
-      await Share.share(lines.join('\\n'), subject: 'فاتورة ${header['number']}');
+      await Share.share(lines.join('\n'), subject: 'فاتورة ${header['number']}');
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تجهيز الفاتورة: $e')));
     }
@@ -144,7 +144,7 @@ class _HomePageState extends State<HomePage> {
       '--------------------------------',
       'تم إنشاء المستند بواسطة ناصر سوفت',
     ];
-    await Share.share(lines.join('\\n'), subject: '${receipt ? 'سند قبض' : 'سند صرف'} ${voucher['number']}');
+    await Share.share(lines.join('\n'), subject: '${receipt ? 'سند قبض' : 'سند صرف'} ${voucher['number']}');
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
