@@ -272,6 +272,13 @@ class AppDatabase {
       WHERE c.is_active=1 GROUP BY c.id ORDER BY c.created_at''');
   }
 
+  Future<List<Map<String,Object?>>> cashboxTransactions(String cashboxId, {int limit = 20}) async =>
+      (await database).rawQuery('''SELECT t.*, a.name AS account_name
+        FROM cashbox_transactions t
+        LEFT JOIN accounts a ON a.id=t.account_id
+        WHERE t.cashbox_id=?
+        ORDER BY t.date DESC LIMIT ?''', [cashboxId, limit]);
+
   Future<List<Map<String,Object?>>> accountsForCashbox() async =>
       (await database).rawQuery("""SELECT a.* FROM accounts a
         WHERE a.id NOT IN ('acc_cash','acc_bank')
