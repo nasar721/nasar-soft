@@ -407,9 +407,11 @@ class _HomePageState extends State<HomePage> {
           description: description.text,
         );
         await refresh();
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تم التحويل وتسجيل القيد في الصندوقين.')),
-        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تم التحويل وتسجيل القيد في الصندوقين.')),
+          );
+        }
       } catch (e) {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
       }
