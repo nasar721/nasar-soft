@@ -63,6 +63,56 @@ void main() {
     );
     expect((summaryRow['stock_value'] as num).toDouble(), 32);
 
+    await expectLater(
+      appDb.transferWarehouseStock(
+        productId: 'test_product_warehouse',
+        fromWarehouseId: 'warehouse_main',
+        toWarehouseId: destinationId,
+        quantity: 100,
+      ),
+      throwsException,
+    );
+    final afterRejectedTransfer = await appDb.warehouseBalances('warehouse_main');
+    expect(
+      (afterRejectedTransfer.singleWhere(
+        (row) => row['product_id'] == 'test_product_warehouse',
+      )['quantity'] as num).toDouble(),
+      6,
+    );
+
+    await appDb.createInvoice(
+      type: 'SALE',
+      partyName: 'عميل اختبار',
+      items: [
+        {'product_id': 'test_product_warehouse', 'quantity': 2.0, 'price': 15.0, 'discount': 0.0},
+      ],
+      paid: 0,
+      warehouseId: destinationId,
+    );
+    await appDb.createInvoice(
+      type: 'SUPPLY',
+      partyName: 'مورد اختبار',
+      items: [
+        {'product_id': 'test_product_warehouse', 'quantity': 3.0, 'price': 10.0, 'discount': 0.0},
+      ],
+      paid: 0,
+      warehouseId: destinationId,
+    );
+    final afterInvoices = await appDb.warehouseBalances(destinationId);
+    expect(
+      (afterInvoices.singleWhere(
+        (row) => row['product_id'] == 'test_product_warehouse',
+      )['quantity'] as num).toDouble(),
+      5,
+    );
+    final productRows = await appDb.rows('products');
+    expect(
+      (productRows.singleWhere(
+        (row) => row['id'] == 'test_product_warehouse',
+      )['quantity'] as num).toDouble(),
+      11,
+    );
+
     final backup = await appDb.exportAll();
     expect(backup['warehouses'], isA<List>());
     expect(backup['warehouse_stock'], isA<List>());
