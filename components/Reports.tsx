@@ -12,6 +12,11 @@ interface ReportsProps {
 }
 
 const Reports: React.FC<ReportsProps> = ({ lines, headers, accounts, summary, companySettings }) => {
+  const totalAssets = summary.assets.reduce((total, item) => total + item.balance, 0);
+  const totalLiabilities = summary.liabilities.reduce((total, item) => total + item.balance, 0);
+  const totalEquity = summary.equity.reduce((total, item) => total + item.balance, 0);
+  const balanceDifference = totalAssets - totalLiabilities - totalEquity;
+
   const accountBalances = useMemo(() => {
     const balances = new Map<string, number>();
     const legacyOpeningHeaders = new Set(headers.filter(header => header.txType === 'INITIAL').map(header => header.id));
@@ -144,11 +149,26 @@ const Reports: React.FC<ReportsProps> = ({ lines, headers, accounts, summary, co
             )}
           </div>
 
-          <div className="pt-4 flex justify-between items-center border-t border-blue-500/30 print:border-slate-900 print:pt-2">
-            <span className="text-xs font-black text-blue-400 print:text-slate-900">إجمالي الأصول</span>
-            <span className="text-lg font-black tabular-nums text-white print:text-slate-900">
-              {summary.assets.reduce((sum, a) => sum + a.balance, 0).toLocaleString()}
-            </span>
+          <div className="pt-4 border-t border-white/10 print:border-slate-100 print:pt-2 space-y-2">
+            <div className="flex justify-between items-center">
+              <span className="text-xs font-black text-slate-300 print:text-slate-700">إجمالي حقوق الملكية</span>
+              <span className="text-xs font-black tabular-nums">{totalEquity.toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-xs font-black text-blue-400 print:text-slate-900">إجمالي الأصول</span>
+              <span className="text-lg font-black tabular-nums text-white print:text-slate-900">{totalAssets.toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-xs font-black text-slate-300 print:text-slate-700">الخصوم + حقوق الملكية</span>
+              <span className="text-xs font-black tabular-nums">{(totalLiabilities + totalEquity).toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between items-center border-t border-white/10 print:border-slate-200 pt-2">
+              <span className="text-xs font-black text-slate-200 print:text-slate-800">فرق الميزانية</span>
+              <span className={`text-xs font-black tabular-nums ${Math.abs(balanceDifference) <= 0.01 ? 'text-emerald-400 print:text-slate-900' : 'text-amber-300 print:text-slate-900'}`}>
+                {balanceDifference.toLocaleString()}
+                {Math.abs(balanceDifference) <= 0.01 ? ' — متوازن' : ' — يحتاج مراجعة'}
+              </span>
+            </div>
           </div>
         </div>
       </div>
