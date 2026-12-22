@@ -10,12 +10,15 @@ class AppDatabase {
     final root = await getDatabasesPath();
     _db = await openDatabase(
       p.join(root, 'nasser_soft.db'),
-      version: 1,
+      version: 2,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
         await db.execute('PRAGMA journal_mode = WAL');
       },
       onCreate: _create,
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) await _createAdvancedTables(db);
+      },
     );
     return _db!;
   }
@@ -86,6 +89,29 @@ class AppDatabase {
     batch.insert('settings', {'key':'company_name','value':'ناصر سوفت'});
     batch.insert('settings', {'key':'currency','value':'YER'});
     await batch.commit(noResult: true);
+    await _createAdvancedTables(db);
+  }
+
+  Future<void> _createAdvancedTables(DatabaseExecutor db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS cashboxes(
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, currency_code TEXT NOT NULL,
+      account_id TEXT NOT NULL, created_at TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1
+    )''');
+    await db.execute('''CREATE TABLE IF NOT EXISTS cashbox_transactions(
+      id TEXT PRIMARY KEY, cashbox_id TEXT NOT NULL REFERENCES cashboxes(id),
+      direction TEXT NOT NULL CHECK(direction IN ('IN','OUT')), amount REAL NOT NULL CHECK(amount > 0),
+      currency_code TEXT NOT NULL, date TEXT NOT NULL, description TEXT NOT NULL,
+      account_id TEXT NOT NULL, journal_header_id TEXT NOT NULL
+    )''');
+    await db.execute('''CREATE TABLE IF NOT EXISTS learning_rules(
+      id TEXT PRIMARY KEY, keyword TEXT NOT NULL, account_id TEXT NOT NULL,
+      use_count INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    )''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_cashbox_transactions_box_date ON cashbox_transactions(cashbox_id, date)');
+    final existing = await db.query('cashboxes', where: 'id = ?', whereArgs: ['box_main'], limit: 1);
+    if (existing.isEmpty) {
+      await db.insert('cashboxes', {'id':'box_main','name':'الصندوق الرئيسي','currency_code':'YER','account_id':'acc_cash','created_at':DateTime.now().toIso8601String()});
+    }
   }
 
   String id() => DateTime.now().microsecondsSinceEpoch.toString();
@@ -215,19 +241,106 @@ class AppDatabase {
     return {'income':v(income),'expenses':v(expenses),'profit':v(income)-v(expenses),'stock':v(stock),'receivable':v(receivable),'payable':v(payable),'invoices':count};
   }
 
+  Future<int> createCashbox({required String name, required String currencyCode, double openingBalance = 0}) async {
+    if (name.trim().isEmpty || openingBalance < 0) throw Exception('تحقق من اسم الصندوق ورصيده الافتتاحي');
+    final db = await database;
+    return db.transaction((txn) async {
+      final boxId = id();
+      final accountId = 'acc_box_$boxId';
+      await txn.insert('accounts', {'id':accountId,'name':'صندوق: ${name.trim()}','type':'ASSET'});
+      await txn.insert('cashboxes', {'id':boxId,'name':name.trim(),'currency_code':currencyCode,'account_id':accountId,'created_at':DateTime.now().toIso8601String()});
+      if (openingBalance > 0) {
+        final headerId = 'h_open_box_$boxId';
+        await txn.insert('journal_headers', {'id':headerId,'date':DateTime.now().toIso8601String(),'description':'رصيد افتتاحي لصندوق ${name.trim()}','tx_type':'INITIAL'});
+        await txn.insert('journal_lines', {'id':'${headerId}_1','header_id':headerId,'account_id':accountId,'debit':openingBalance,'credit':0,'note':'رصيد الصندوق الافتتاحي'});
+        await txn.insert('journal_lines', {'id':'${headerId}_2','header_id':headerId,'account_id':'acc_equity','debit':0,'credit':openingBalance,'note':'مقابل الرصيد الافتتاحي'});
+      }
+      return 1;
+    });
+  }
+
+  Future<List<Map<String,Object?>>> cashboxBalances() async {
+    final db = await database;
+    return db.rawQuery('''SELECT c.*, COALESCE(SUM(j.debit-j.credit),0) AS balance
+      FROM cashboxes c LEFT JOIN journal_lines j ON j.account_id=c.account_id
+      WHERE c.is_active=1 GROUP BY c.id ORDER BY c.created_at''');
+  }
+
+  Future<List<Map<String,Object?>>> accountsForCashbox() async =>
+      (await database).query('accounts', where: "id NOT IN ('acc_cash','acc_bank')", orderBy: 'name');
+
+  Future<void> recordCashboxMovement({required String cashboxId, required String direction,
+    required double amount, required String description, required String contraAccountId,
+    bool rememberClassification = false}) async {
+    if (amount <= 0 || (direction != 'IN' && direction != 'OUT')) throw Exception('قيمة الحركة أو نوعها غير صحيح');
+    final db = await database;
+    await db.transaction((txn) async {
+      final boxes = await txn.query('cashboxes', where:'id = ? AND is_active = 1', whereArgs:[cashboxId], limit:1);
+      if (boxes.isEmpty) throw Exception('الصندوق غير موجود أو غير نشط');
+      final accounts = await txn.query('accounts', where:'id = ?', whereArgs:[contraAccountId], limit:1);
+      if (accounts.isEmpty || contraAccountId == boxes.first['account_id']) throw Exception('الحساب المقابل غير صالح');
+      final headerId = 'h_${id()}';
+      final now = DateTime.now().toIso8601String();
+      final cashAccount = boxes.first['account_id'] as String;
+      await txn.insert('journal_headers', {'id':headerId,'date':now,'description':description.trim().isEmpty?'حركة صندوق':description.trim(),'tx_type':direction == 'IN'?'CASH_IN':'CASH_OUT'});
+      if (direction == 'IN') {
+        await txn.insert('journal_lines', {'id':'${headerId}_1','header_id':headerId,'account_id':cashAccount,'debit':amount,'credit':0,'note':'إيداع في الصندوق'});
+        await txn.insert('journal_lines', {'id':'${headerId}_2','header_id':headerId,'account_id':contraAccountId,'debit':0,'credit':amount,'note':'الحساب المقابل'});
+      } else {
+        await txn.insert('journal_lines', {'id':'${headerId}_1','header_id':headerId,'account_id':contraAccountId,'debit':amount,'credit':0,'note':'الحساب المقابل'});
+        await txn.insert('journal_lines', {'id':'${headerId}_2','header_id':headerId,'account_id':cashAccount,'debit':0,'credit':amount,'note':'صرف من الصندوق'});
+      }
+      await txn.insert('cashbox_transactions', {'id':id(),'cashbox_id':cashboxId,'direction':direction,'amount':amount,'currency_code':boxes.first['currency_code'],'date':now,'description':description.trim(),'account_id':contraAccountId,'journal_header_id':headerId});
+      final keyword = description.trim().toLowerCase();
+      if (rememberClassification && keyword.length >= 3) {
+        final found = await txn.query('learning_rules', where:'keyword = ? AND account_id = ?', whereArgs:[keyword,contraAccountId], limit:1);
+        if (found.isEmpty) {
+          await txn.insert('learning_rules', {'id':id(),'keyword':keyword,'account_id':contraAccountId,'use_count':1,'created_at':now,'updated_at':now});
+        } else {
+          await txn.update('learning_rules', {'use_count':(found.first['use_count'] as int)+1,'updated_at':now}, where:'id = ?', whereArgs:[found.first['id']]);
+        }
+      }
+    });
+  }
+
+  Future<String?> suggestAccountForDescription(String description) async {
+    final value = description.trim().toLowerCase();
+    if (value.length < 3) return null;
+    final rows = await (await database).rawQuery('''SELECT account_id FROM learning_rules
+      WHERE ? LIKE '%' || keyword || '%' ORDER BY use_count DESC, updated_at DESC LIMIT 1''',[value]);
+    return rows.isEmpty ? null : rows.first['account_id'] as String?;
+  }
+
+  Future<List<Map<String,Object?>>> learningRules() async =>
+      (await database).rawQuery('''SELECT l.*, a.name AS account_name FROM learning_rules l
+        LEFT JOIN accounts a ON a.id=l.account_id ORDER BY l.use_count DESC, l.updated_at DESC''');
+
+  Future<Map<String,dynamic>> advancedReport() async {
+    final db = await database;
+    final monthly = await db.rawQuery('''SELECT substr(date,1,7) AS month,
+      SUM(CASE WHEN type='SALE' THEN total ELSE 0 END) AS sales,
+      SUM(CASE WHEN type='SUPPLY' THEN total ELSE 0 END) AS purchases,
+      COUNT(*) AS invoice_count FROM invoices GROUP BY substr(date,1,7) ORDER BY month DESC LIMIT 12''');
+    final movements = await db.rawQuery('''SELECT
+      SUM(CASE WHEN direction='IN' THEN amount ELSE 0 END) AS cash_in,
+      SUM(CASE WHEN direction='OUT' THEN amount ELSE 0 END) AS cash_out
+      FROM cashbox_transactions''');
+    return {'monthly':monthly,'cash_in':movements.first['cash_in'] ?? 0,'cash_out':movements.first['cash_out'] ?? 0};
+  }
+
   Future<Map<String,dynamic>> exportAll() async {
     final db = await database;
-    final result = <String,dynamic>{'format':'nasser-soft-sqlite-backup','version':1,'createdAt':DateTime.now().toIso8601String()};
-    for (final table in ['accounts','parties','products','employees','invoices','invoice_items','journal_headers','journal_lines','settings','currencies']) {
+    final result = <String,dynamic>{'format':'nasser-soft-sqlite-backup','version':2,'createdAt':DateTime.now().toIso8601String()};
+    for (final table in ['accounts','parties','products','employees','invoices','invoice_items','journal_headers','journal_lines','settings','currencies','cashboxes','cashbox_transactions','learning_rules']) {
       result[table] = await db.query(table);
     }
     return result;
   }
 
   Future<void> importAll(Map<String,dynamic> data) async {
-    if (data['format'] != 'nasser-soft-sqlite-backup' || data['version'] != 1) throw Exception('ملف النسخة الاحتياطية غير مدعوم');
+    if (data['format'] != 'nasser-soft-sqlite-backup' || (data['version'] != 1 && data['version'] != 2)) throw Exception('ملف النسخة الاحتياطية غير مدعوم');
     final db = await database;
-    final tables = ['journal_lines','journal_headers','invoice_items','invoices','employees','products','parties','accounts','currencies','settings'];
+    final tables = ['journal_lines','journal_headers','invoice_items','invoices','employees','products','parties','accounts','currencies','settings','cashboxes','cashbox_transactions','learning_rules'];
     await db.transaction((txn) async {
       for (final table in tables) { await txn.delete(table); }
       for (final table in tables.reversed) {
