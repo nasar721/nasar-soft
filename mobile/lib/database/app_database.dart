@@ -342,17 +342,34 @@ class AppDatabase {
     return {'monthly':monthly,'cash_movements':movements};
   }
 
+  Future<List<Map<String,Object?>>> journalIntegrityIssues() async {
+    final db = await database;
+    return db.rawQuery('''SELECT h.id, h.date, h.description,
+      COALESCE(l.currency_code, 'YER') AS currency_code,
+      COALESCE(SUM(l.debit),0) AS debit_total,
+      COALESCE(SUM(l.credit),0) AS credit_total,
+      COUNT(l.id) AS line_count
+      FROM journal_headers h
+      LEFT JOIN journal_lines l ON l.header_id=h.id
+      GROUP BY h.id, l.currency_code
+      HAVING COUNT(l.id) < 2
+        OR ABS(COALESCE(SUM(l.debit),0)-COALESCE(SUM(l.credit),0)) > 0.005
+      ORDER BY h.date DESC''');
+  }
+
   Future<Map<String,dynamic>> exportAll() async {
     final db = await database;
-    final result = <String,dynamic>{'format':'nasser-soft-sqlite-backup','version':2,'createdAt':DateTime.now().toIso8601String()};
-    for (final table in ['accounts','parties','products','employees','invoices','invoice_items','journal_headers','journal_lines','settings','currencies','cashboxes','cashbox_transactions','learning_rules']) {
-      result[table] = await db.query(table);
-    }
-    return result;
+    return db.transaction((txn) async {
+      final result = <String,dynamic>{'format':'nasser-soft-sqlite-backup','version':3,'createdAt':DateTime.now().toIso8601String()};
+      for (final table in ['accounts','parties','products','employees','invoices','invoice_items','journal_headers','journal_lines','settings','currencies','cashboxes','cashbox_transactions','learning_rules']) {
+        result[table] = await txn.query(table);
+      }
+      return result;
+    });
   }
 
   Future<void> importAll(Map<String,dynamic> data) async {
-    if (data['format'] != 'nasser-soft-sqlite-backup' || (data['version'] != 1 && data['version'] != 2)) throw Exception('ملف النسخة الاحتياطية غير مدعوم');
+    if (data['format'] != 'nasser-soft-sqlite-backup' || (data['version'] != 1 && data['version'] != 2 && data['version'] != 3)) throw Exception('ملف النسخة الاحتياطية غير مدعوم');
     final db = await database;
     final tables = ['journal_lines','journal_headers','invoice_items','invoices','employees','products','parties','cashbox_transactions','cashboxes','accounts','currencies','settings','learning_rules'];
     await db.transaction((txn) async {
