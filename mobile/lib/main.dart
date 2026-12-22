@@ -142,67 +142,87 @@ class _HomePageState extends State<HomePage> {
 
   Widget reportPage() {
     final monthly = (advanced['monthly'] as List?) ?? const [];
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text('ملخص الحسابات', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 12),
-        Card(
-          color: integrityIssues.isEmpty ? Colors.green.shade50 : Colors.orange.shade50,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Icon(integrityIssues.isEmpty ? Icons.verified_outlined : Icons.warning_amber_rounded,
-                  color: integrityIssues.isEmpty ? Colors.green.shade800 : Colors.deepOrange),
-                const SizedBox(width: 8),
-                Expanded(child: Text(
-                  integrityIssues.isEmpty ? 'فحص القيود: لا توجد فروقات ظاهرة' : 'تنبيه: توجد ${integrityIssues.length} قيود تحتاج مراجعة',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                )),
-              ]),
-              for (final issue in integrityIssues.take(5))
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text('${issue['date']} • ${issue['description']} • ${issue['currency_code']} • مدين: ${money(issue['debit_total'])} / دائن: ${money(issue['credit_total'])}'),
-                ),
-              if (integrityIssues.length > 5)
-                Text('وهناك ${integrityIssues.length - 5} قيود أخرى.'),
-            ]),
-          ),
-        ),
-        const SizedBox(height: 12),
-        for (final entry in <String, Object?>{
-          'إجمالي المبيعات': stats['income'],
-          'التكاليف والمصروفات': stats['expenses'],
-          'صافي الربح التقديري': stats['profit'],
-          'قيمة المخزون بالتكلفة': stats['stock'],
-          'مستحقات العملاء': stats['receivable'],
-          'مستحقات الموردين': stats['payable'],
-          'عدد الفواتير': stats['invoices'],
-        }.entries)
-          Card(child: ListTile(title: Text(entry.key), trailing: Text(entry.value is num ? money(entry.value) : '${entry.value ?? 0}', style: const TextStyle(fontWeight: FontWeight.bold)))),
-        const SizedBox(height: 16),
-        const Text('حركات الصناديق حسب العملة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        for (final movement in (advanced['cash_movements'] as List? ?? const []))
-          Card(child: ListTile(
-            title: Text('${movement['currency_code']}'),
-            subtitle: Text('إيداعات: ${money(movement['cash_in'])}'),
-            trailing: Text('صرف: ${money(movement['cash_out'])}', style: const TextStyle(fontWeight: FontWeight.bold)),
-          )),
-        const SizedBox(height: 16),
-        const Text('ملخص شهري — آخر 12 شهرًا', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        if (monthly.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد بيانات شهرية كافية بعد.')),
-        for (final row in monthly)
-          Card(child: ListTile(
-            title: Text('${row['month']}'),
-            subtitle: Text('فواتير: ${row['invoice_count']} • مشتريات: ${money(row['purchases'])}'),
-            trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [const Text('المبيعات'), Text(money(row['sales']), style: const TextStyle(fontWeight: FontWeight.bold))]),
-          )),
-        const SizedBox(height: 8),
-        const Text('صافي الربح مؤشر مبسط من القيود المسجلة، وليس قائمة دخل نهائية. راجع التسويات والضرائب والجرد قبل الاعتماد المحاسبي.', style: TextStyle(color: Colors.black54)),
-      ],
-    );
+    final buckets = <Map<String, Object>>[
+      {'label': 'حتى 30 يومًا', 'receivable': 0.0, 'payable': 0.0, 'count': 0},
+      {'label': '31–60 يومًا', 'receivable': 0.0, 'payable': 0.0, 'count': 0},
+      {'label': '61–90 يومًا', 'receivable': 0.0, 'payable': 0.0, 'count': 0},
+      {'label': 'أكثر من 90 يومًا', 'receivable': 0.0, 'payable': 0.0, 'count': 0},
+    ];
+    double receivable = 0, payable = 0, lateReceivable = 0, latePayable = 0;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    for (final invoice in invoices) {
+      final balance = (invoice['balance_amount'] as num?)?.toDouble() ?? 0;
+      if (balance <= 0.01) continue;
+      final date = DateTime.tryParse('${invoice['date'] ?? ''${');
+      if (date == null) continue;
+      final age = today.difference(DateTime(date.year, date.month, date.day)).inDays;
+      final index = age <= 30 ? 0 : age <= 60 ? 1 : age <= 90 ? 2 : 3;
+      final sale = invoice['type'] == 'SALE';
+      final key = sale ? 'receivable' : 'payable';
+      buckets[index][key] = (buckets[index][key] as double) + balance;
+      buckets[index]['count'] = (buckets[index]['count'] as int) + 1;
+      if (sale) { receivable += balance; if (age > 30) lateReceivable += balance; }
+      else { payable += balance; if (age > 30) latePayable += balance; }
+    }
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      const Text('ملخص الحسابات', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 12),
+      Card(color: integrityIssues.isEmpty ? Colors.green.shade50 : Colors.orange.shade50,
+        child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(integrityIssues.isEmpty ? Icons.verified_outlined : Icons.warning_amber_rounded,
+              color: integrityIssues.isEmpty ? Colors.green.shade800 : Colors.deepOrange),
+            const SizedBox(width: 8),
+            Expanded(child: Text(integrityIssues.isEmpty ? 'فحص القيود: لا توجد فروقات ظاهرة' : 'تنبيه: توجد ${integrityIssues.length قيود تحتاج مراجعة',
+              style: const TextStyle(fontWeight: FontWeight.bold))),
+          ]),
+          for (final issue in integrityIssues.take(5))
+            Padding(padding: const EdgeInsets.only(top: 6), child: Text('${issue['date'] • ${issue['description'] • ${issue['currency_code'] • مدين: ${money(issue['debit_total']) / دائن: ${money(issue['credit_total'])')),
+          if (integrityIssues.length > 5) Text('وهناك ${integrityIssues.length - 5 قيود أخرى.'),
+        ]))),
+      const SizedBox(height: 12),
+      for (final entry in <String, Object?>{
+        'إجمالي المبيعات': stats['income'], 'التكاليف والمصروفات': stats['expenses'],
+        'صافي الربح التقديري': stats['profit'], 'قيمة المخزون بالتكلفة': stats['stock'],
+        'مستحقات العملاء': stats['receivable'], 'مستحقات الموردين': stats['payable'], 'عدد الفواتير': stats['invoices'],
+      }.entries)
+        Card(child: ListTile(title: Text(entry.key), trailing: Text(entry.value is num ? money(entry.value) : '${entry.value ?? 0', style: const TextStyle(fontWeight: FontWeight.bold)))),
+      const SizedBox(height: 16),
+      const Text('أعمار الديون', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      const Padding(padding: EdgeInsets.only(top: 4, bottom: 8),
+        child: Text('التصنيف محسوب من تاريخ الفاتورة؛ لا يوجد تاريخ استحقاق مستقل محفوظ حاليًا.', style: TextStyle(color: Colors.black54, fontSize: 12))),
+      Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('ذمم العملاء: ${money(receivable)', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.teal)),
+        Text('المتأخر أكثر من 30 يومًا: ${money(lateReceivable)'),
+        const Divider(),
+        Text('ذمم الموردين: ${money(payable)', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.deepOrange)),
+        Text('المتأخر أكثر من 30 يومًا: ${money(latePayable)'),
+      ]))),
+      for (final bucket in buckets)
+        Card(child: ListTile(title: Text('${bucket['label']'), subtitle: Text('عدد الفواتير: ${bucket['count']'),
+          trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text('عملاء: ${money(bucket['receivable'])', style: const TextStyle(color: Colors.teal, fontWeight: FontWeight.bold)),
+            Text('موردون: ${money(bucket['payable'])', style: const TextStyle(color: Colors.deepOrange, fontWeight: FontWeight.bold)),
+          ]))),
+      const SizedBox(height: 16),
+      const Text('حركات الصناديق حسب العملة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      for (final movement in (advanced['cash_movements'] as List? ?? const []))
+        Card(child: ListTile(title: Text('${movement['currency_code']'),
+          subtitle: Text('إيداعات: ${money(movement['cash_in'])'),
+          trailing: Text('صرف: ${money(movement['cash_out'])', style: const TextStyle(fontWeight: FontWeight.bold)))),
+      const SizedBox(height: 16),
+      const Text('ملخص شهري — آخر 12 شهرًا', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      if (monthly.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد بيانات شهرية كافية بعد.')),
+      for (final row in monthly)
+        Card(child: ListTile(title: Text('${row['month']'),
+          subtitle: Text('فواتير: ${row['invoice_count'] • مشتريات: ${money(row['purchases'])'),
+          trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+            const Text('المبيعات'), Text(money(row['sales']), style: const TextStyle(fontWeight: FontWeight.bold)),
+          ]))),
+      const SizedBox(height: 8),
+      const Text('صافي الربح مؤشر مبسط من القيود المسجلة، وليس قائمة دخل نهائية. راجع التسويات والضرائب والجرد قبل الاعتماد المحاسبي.', style: TextStyle(color: Colors.black54)),
+    ]);
   }
 
   Widget cashboxPage() => RefreshIndicator(
