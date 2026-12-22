@@ -35,19 +35,19 @@ class _HomePageState extends State<HomePage> {
   int tab=0;
   final db=AppDatabase.instance;
   Map<String,dynamic> stats={};
-  List<Map<String,Object?>> products=[],parties=[],invoices=[],cashboxes=[],learningRules=[],accounts=[],integrityIssues=[],voucherRows=[];
+  List<Map<String,Object?>> products=[],parties=[],invoices=[],cashboxes=[],learningRules=[],accounts=[],integrityIssues=[],voucherRows=[],profitAnalysis=[];
   Map<String,dynamic> advanced={};
   Map<String,List<Map<String,Object?>>> cashboxHistory={};
   bool loading=true;
   @override void initState(){super.initState();refresh();}
   Future<void> refresh() async {
-    final s=await db.dashboard(), p=await db.rows('products',orderBy:'name'), a=await db.rows('parties',orderBy:'name'), i=await db.rows('invoices',orderBy:'date DESC'), boxes=await db.cashboxBalances(), rules=await db.learningRules(), ac=await db.accountsForCashbox(), report=await db.advancedReport(), issues=await db.journalIntegrityIssues(), v=await db.vouchers();
+    final s=await db.dashboard(), p=await db.rows('products',orderBy:'name'), a=await db.rows('parties',orderBy:'name'), i=await db.rows('invoices',orderBy:'date DESC'), boxes=await db.cashboxBalances(), rules=await db.learningRules(), ac=await db.accountsForCashbox(), report=await db.advancedReport(), margins=await db.profitMarginAnalysis(), issues=await db.journalIntegrityIssues(), v=await db.vouchers();
     final history=<String,List<Map<String,Object?>>>{};
     for (final box in boxes) {
       final boxId=box['id'].toString();
       history[boxId]=await db.cashboxTransactions(boxId, limit: 15);
     }
-    if(!mounted)return; setState(() { stats=s; products=p; parties=a; invoices=i; cashboxes=boxes; learningRules=rules; accounts=ac; advanced=report; integrityIssues=issues; cashboxHistory=history; voucherRows=v; loading=false; });
+    if(!mounted)return; setState(() { stats=s; products=p; parties=a; invoices=i; cashboxes=boxes; learningRules=rules; accounts=ac; advanced=report; profitAnalysis=margins; integrityIssues=issues; cashboxHistory=history; voucherRows=v; loading=false; });
   }
   @override
   Widget build(BuildContext context) {
@@ -224,6 +224,75 @@ class _HomePageState extends State<HomePage> {
           )).toList(),
   );
 
+  Widget profitMarginSection() {
+    if (profitAnalysis.isEmpty) return const Card(child: Padding(
+      padding: EdgeInsets.all(16),
+      child: Text('سيظهر تحليل هوامش الربح بعد تسجيل فواتير مبيعات وإدخال تكلفة الأصناف.'),
+    ));
+    final highest = profitAnalysis.fold<double>(0, (value, item) {
+      final profit = (item['gross_profit'] as num?)?.toDouble() ?? 0;
+      return profit > value ? profit : value;
+    });
+    final topMargin = profitAnalysis.reduce((a, b) =>
+      ((a['margin_percent'] as num?)?.toDouble() ?? -999) >
+      ((b['margin_percent'] as num?)?.toDouble() ?? -999) ? a : b);
+    return Card(child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Row(children: [
+          Icon(Icons.auto_awesome, color: Colors.indigo),
+          SizedBox(width: 8),
+          Expanded(child: Text('تحليل هامش الربح الذكي', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+        ]),
+        const SizedBox(height: 4),
+        const Text('ترتيب الأصناف حسب الربح الإجمالي التقديري من المبيعات.', style: TextStyle(color: Colors.black54, fontSize: 12)),
+        const SizedBox(height: 12),
+        for (var index = 0; index < profitAnalysis.length; index++)
+          Builder(builder: (context) {
+            final item = profitAnalysis[index];
+            final profit = (item['gross_profit'] as num?)?.toDouble() ?? 0;
+            final margin = (item['margin_percent'] as num?)?.toDouble() ?? 0;
+            final ratio = highest > 0 ? (profit / highest).clamp(0.0, 1.0).toDouble() : 0.0;
+            final color = margin < 10 ? Colors.deepOrange : margin < 25 ? Colors.amber.shade800 : Colors.teal;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text('${index + 1}. ${item['name']}', style: const TextStyle(fontWeight: FontWeight.w600))),
+                  Text('${margin.toStringAsFixed(1)}%', style: TextStyle(color: color, fontWeight: FontWeight.bold)),
+                ]),
+                const SizedBox(height: 5),
+                ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(
+                  value: ratio, minHeight: 9, color: color, backgroundColor: Colors.black12,
+                )),
+                const SizedBox(height: 3),
+                Text('ربح تقديري: ${money(profit)} • مبيعات: ${money(item['net_sales'])}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+              ]),
+            );
+          }),
+        const Divider(),
+        Text('أفضل هامش حالياً: ${topMargin['name']} • ${((topMargin['margin_percent'] as num?)?.toDouble() ?? 0).toStringAsFixed(1)}%',
+          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.teal)),
+        const SizedBox(height: 8),
+        for (final item in profitAnalysis.take(5))
+          ListTile(
+            contentPadding: EdgeInsets.zero, dense: true,
+            title: Text(item['name'].toString()),
+            subtitle: Text(item['recommendation'].toString()),
+            trailing: item['suggested_price'] == null
+                ? const Text('أدخل التكلفة', style: TextStyle(fontSize: 11))
+                : Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    const Text('سعر مستهدف 30%'),
+                    Text(money(item['suggested_price']), style: const TextStyle(fontWeight: FontWeight.bold)),
+                  ]),
+          ),
+        const SizedBox(height: 4),
+        const Text('التوصيات محلية وتعمل دون إنترنت. السعر المستهدف محسوب على هامش إجمالي 30% قبل المصاريف والضرائب؛ اختبره مع الطلب والمنافسة. التكلفة المستخدمة هي التكلفة الحالية للصنف، لذلك قد لا تعكس تكلفة تاريخ البيع بدقة.',
+          style: TextStyle(fontSize: 11, color: Colors.black54)),
+      ]),
+    ));
+  }
+
   Widget reportPage() {
     final monthly = (advanced['monthly'] as List?) ?? const [];
     final buckets = <Map<String, Object>>[
@@ -273,7 +342,7 @@ class _HomePageState extends State<HomePage> {
       }.entries)
         Card(child: ListTile(title: Text(entry.key), trailing: Text(entry.value is num ? money(entry.value) : '${entry.value ?? 0}', style: const TextStyle(fontWeight: FontWeight.bold)))), 
       const SizedBox(height: 16),
-      const Text('أعمار الديون', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      profitMarginSection(),\n      const SizedBox(height: 16),\n      const Text('أعمار الديون', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
       const Padding(padding: EdgeInsets.only(top: 4, bottom: 8),
         child: Text('التصنيف محسوب من تاريخ الفاتورة؛ لا يوجد تاريخ استحقاق مستقل محفوظ حاليًا.', style: TextStyle(color: Colors.black54, fontSize: 12))),
       Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
