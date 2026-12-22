@@ -134,6 +134,19 @@ class AppDatabase {
 
   String id() => DateTime.now().microsecondsSinceEpoch.toString();
 
+  Future<String> _nextDocumentNumber(DatabaseExecutor txn, String prefix) async {
+    final key = 'sequence_$prefix';
+    final rows = await txn.query('settings', where: 'key = ?', whereArgs: [key], limit: 1);
+    final current = rows.isEmpty ? 0 : int.tryParse(rows.first['value']?.toString() ?? '') ?? 0;
+    final next = current + 1;
+    if (rows.isEmpty) {
+      await txn.insert('settings', {'key': key, 'value': next.toString()});
+    } else {
+      await txn.update('settings', {'value': next.toString()}, where: 'key = ?', whereArgs: [key]);
+    }
+    return '$prefix-${next.toString().padLeft(6, '0')}';
+  }
+
   Future<List<Map<String,Object?>>> rows(String table, {String? orderBy}) async =>
       (await database).query(table, orderBy: orderBy);
   Future<int> addProduct(Map<String,Object?> row) async {
@@ -231,7 +244,7 @@ class AppDatabase {
       }
       final balance = total - paid;
       final invoiceId = id(), headerId = 'h_$invoiceId';
-      final number = 'INV-${DateTime.now().millisecondsSinceEpoch}';
+      final number = await _nextDocumentNumber(txn, 'INV');
       await txn.insert('invoices', {
         'id':invoiceId,'number':number,'type':type,'date':DateTime.now().toIso8601String(),
         'party_id':partyId,'party_name':partyName,'subtotal':subtotal,'tax':tax,
@@ -328,7 +341,7 @@ class AppDatabase {
       final now = DateTime.now().toIso8601String();
       final voucherId = id();
       final headerId = 'h_voucher_$voucherId';
-      final number = '${type == 'RECEIPT' ? 'REC-' : 'PAY-'}${DateTime.now().millisecondsSinceEpoch}';
+      final number = await _nextDocumentNumber(txn, type == 'RECEIPT' ? 'REC' : 'PAY');
       final party = invoice?['party_name']?.toString() ?? partyName.trim();
       if (party.isEmpty) throw Exception('اسم العميل أو المورد مطلوب');
       final partyAccount = type == 'RECEIPT' ? 'acc_receivable' : 'acc_payable';
