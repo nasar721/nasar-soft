@@ -472,7 +472,7 @@ const App: React.FC = () => {
           />
         )}
         {activeTab === 'hr' && <HR employees={employees} onAdd={(e) => setEmployees(prev => [...prev, { ...e, id: `e_${Date.now()}` }])} />}
-        {activeTab === 'reports' && <Reports lines={lines} headers={headers} accounts={accounts} summary={summary} companySettings={companySettings} />}
+        {activeTab === 'reports' && <Reports lines={lines} headers={headers} accounts={accounts} summary={summary} companySettings={companySettings} invoices={invoices} />}
         {activeTab === 'inventory_report' && <InventoryReport inventory={inventory} invoices={invoices} />}
         {activeTab === 'transactions' && <TransactionList headers={headers} lines={lines} accounts={accounts} onDelete={(id) => { setHeaders(prev => prev.filter(h => h.id !== id)); setLines(prev => prev.filter(l => l.headerId !== id)); }} onQuickAdd={handleQuickAdd} />}
         {activeTab === 'add' && <TransactionForm onAdd={addTransaction} initialType={preselectedType} />}
