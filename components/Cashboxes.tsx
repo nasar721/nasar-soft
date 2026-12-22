@@ -13,10 +13,6 @@ const CASH_ACCOUNT_IDS = new Set(["acc_cash", "acc_bank", "acc_wallet", "acc_car
 
 const Cashboxes: React.FC<CashboxesProps> = ({ accounts, headers, lines, summary, onQuickAdd }) => {
   const [selectedAccountId, setSelectedAccountId] = useState("all");
-  const accountBalances = useMemo(() => new Map(
-    summary.assets.map(asset => [asset.name, asset.balance])
-  ), [summary.assets]);
-
   const cashAccounts = accounts.filter(account => CASH_ACCOUNT_IDS.has(account.id));
   const balances = cashAccounts.map(account => ({
     account,
