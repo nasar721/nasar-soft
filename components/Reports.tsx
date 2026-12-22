@@ -1,24 +1,34 @@
 
 import React, { useMemo } from 'react';
-import { JournalLine, Account, Summary, CompanySettings } from '../types.ts';
+import { JournalHeader, JournalLine, Account, Summary, CompanySettings } from '../types.ts';
 import { ChartPieIcon, TableCellsIcon, ArrowPathIcon, PrinterIcon } from '@heroicons/react/24/outline';
 
 interface ReportsProps {
   lines: JournalLine[];
+  headers: JournalHeader[];
   accounts: Account[];
   summary: Summary;
   companySettings: CompanySettings;
 }
 
-const Reports: React.FC<ReportsProps> = ({ lines, accounts, summary, companySettings }) => {
+const Reports: React.FC<ReportsProps> = ({ lines, headers, accounts, summary, companySettings }) => {
+  const totalAssets = summary.assets.reduce((total, item) => total + item.balance, 0);
+  const totalLiabilities = summary.liabilities.reduce((total, item) => total + item.balance, 0);
+  const totalEquity = summary.equity.reduce((total, item) => total + item.balance, 0);
+  const balanceDifference = totalAssets - totalLiabilities - totalEquity;
+
   const accountBalances = useMemo(() => {
     const balances = new Map<string, number>();
-    lines.forEach(l => {
-      const current = balances.get(l.accountId) || 0;
-      balances.set(l.accountId, current + (l.debit - l.credit));
+    const legacyOpeningHeaders = new Set(headers.filter(header => header.txType === 'INITIAL').map(header => header.id));
+    lines.forEach(line => {
+      // Older releases incorrectly credited opening stock to an expense account.
+      // Exclude those legacy contra entries from the income statement.
+      if (legacyOpeningHeaders.has(line.headerId) && line.accountId === 'acc_other_exp') return;
+      const current = balances.get(line.accountId) || 0;
+      balances.set(line.accountId, current + (line.debit - line.credit));
     });
     return balances;
-  }, [lines]);
+  }, [lines, headers]);
 
   const handleExportPDF = () => {
     window.print();
@@ -112,18 +122,53 @@ const Reports: React.FC<ReportsProps> = ({ lines, accounts, summary, companySett
           </div>
 
           <div className="pt-4 border-t border-white/10 print:border-slate-100 print:pt-2">
-            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-3 print:mb-1">الخصوم وحقوق الملكية</p>
-            <div className="flex justify-between py-1.5 print:py-1">
-              <span className="text-xs text-slate-300 print:text-slate-600">حقوق الملكية / رأس المال</span>
-              <span className="text-xs font-black tabular-nums">{(summary.netProfit).toLocaleString()}</span>
+            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-3 print:mb-1">الخصوم</p>
+            {summary.liabilities.map((liability, index) => (
+              <div key={index} className="flex justify-between py-1.5 print:py-1">
+                <span className="text-xs text-slate-300 print:text-slate-600">{liability.name}</span>
+                <span className="text-xs font-black tabular-nums">{liability.balance.toLocaleString()}</span>
+              </div>
+            ))}
+            <div className="flex justify-between py-1.5 print:py-1 border-t border-white/10 print:border-slate-100 mt-2 pt-2">
+              <span className="text-xs font-black text-slate-200 print:text-slate-800">إجمالي الخصوم</span>
+              <span className="text-xs font-black tabular-nums">
+                {summary.liabilities.reduce((total, item) => total + item.balance, 0).toLocaleString()}
+              </span>
             </div>
           </div>
 
-          <div className="pt-4 flex justify-between items-center border-t border-blue-500/30 print:border-slate-900 print:pt-2">
-            <span className="text-xs font-black text-blue-400 print:text-slate-900">إجمالي المركز المالي</span>
-            <span className="text-lg font-black tabular-nums text-white print:text-slate-900">
-              {summary.assets.reduce((sum, a) => sum + a.balance, 0).toLocaleString()}
-            </span>
+          <div className="pt-4 border-t border-white/10 print:border-slate-100 print:pt-2">
+            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-3 print:mb-1">حقوق الملكية والأرصدة الافتتاحية والأرباح المحتجزة</p>
+            {summary.equity.length > 0 ? summary.equity.map((item, index) => (
+              <div key={index} className="flex justify-between py-1.5 print:py-1">
+                <span className="text-xs text-slate-300 print:text-slate-600">{item.name}</span>
+                <span className="text-xs font-black tabular-nums">{item.balance.toLocaleString()}</span>
+              </div>
+            )) : (
+              <p className="text-xs text-slate-400 print:text-slate-500">لا توجد أرصدة حقوق ملكية أو أرباح محتجزة مسجلة.</p>
+            )}
+          </div>
+
+          <div className="pt-4 border-t border-white/10 print:border-slate-100 print:pt-2 space-y-2">
+            <div className="flex justify-between items-center">
+              <span className="text-xs font-black text-slate-300 print:text-slate-700">إجمالي حقوق الملكية</span>
+              <span className="text-xs font-black tabular-nums">{totalEquity.toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-xs font-black text-blue-400 print:text-slate-900">إجمالي الأصول</span>
+              <span className="text-lg font-black tabular-nums text-white print:text-slate-900">{totalAssets.toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-xs font-black text-slate-300 print:text-slate-700">الخصوم + حقوق الملكية</span>
+              <span className="text-xs font-black tabular-nums">{(totalLiabilities + totalEquity).toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between items-center border-t border-white/10 print:border-slate-200 pt-2">
+              <span className="text-xs font-black text-slate-200 print:text-slate-800">فرق الميزانية</span>
+              <span className={`text-xs font-black tabular-nums ${Math.abs(balanceDifference) <= 0.01 ? 'text-emerald-400 print:text-slate-900' : 'text-amber-300 print:text-slate-900'}`}>
+                {balanceDifference.toLocaleString()}
+                {Math.abs(balanceDifference) <= 0.01 ? ' — متوازن' : ' — يحتاج مراجعة'}
+              </span>
+            </div>
           </div>
         </div>
       </div>

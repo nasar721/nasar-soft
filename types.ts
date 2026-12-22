@@ -112,6 +112,7 @@ export type Category = string;
 export enum TransactionType {
   INCOME = 'INCOME',
   EXPENSE = 'EXPENSE',
+  TRANSFER = 'TRANSFER',
 }
 
 export type PaymentMethod = string;

@@ -16,7 +16,7 @@ interface InvoiceModuleProps {
   inventory: InventoryItem[];
   parties: Party[];
   invoices: Invoice[];
-  onSaveInvoice: (invoice: Invoice) => void;
+  onSaveInvoice: (invoice: Invoice) => boolean;
   companySettings: CompanySettings;
   onUpdateSettings: (settings: CompanySettings) => void;
 }
@@ -148,7 +148,8 @@ export default function InvoiceModule({ inventory, parties, invoices, onSaveInvo
       notes
     };
 
-    onSaveInvoice(invoice);
+    const saved = onSaveInvoice(invoice);
+    if (!saved) return;
     setItems([]);
     setNotes('');
     setPaidAmount('');
