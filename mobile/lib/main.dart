@@ -359,6 +359,33 @@ class _HomePageState extends State<HomePage> {
       const SizedBox(height: 16),
       profitMarginSection(),
       const SizedBox(height: 16),
+      const Text('تقييم المخزون حسب المستودع', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      const Padding(
+        padding: EdgeInsets.only(top: 4, bottom: 8),
+        child: Text('القيمة تقديرية وفق تكلفة الصنف الحالية، ولا تمثل تكلفة تاريخية لكل دفعة.', style: TextStyle(color: Colors.black54, fontSize: 12)),
+      ),
+      FutureBuilder<List<Map<String, Object?>>>(
+        future: db.warehouseStockSummary(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Card(child: Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())));
+          }
+          if (snapshot.hasError) {
+            return Card(child: Padding(padding: const EdgeInsets.all(12), child: Text('تعذر تحميل تقييم المخزون: ${snapshot.error}')));
+          }
+          final summaries = snapshot.data ?? const <Map<String, Object?>>[];
+          if (summaries.isEmpty) return const Card(child: ListTile(title: Text('لا توجد مستودعات نشطة.')));
+          return Column(children: summaries.map((summary) => Card(
+            child: ListTile(
+              leading: const Icon(Icons.warehouse_outlined),
+              title: Text('${summary['warehouse_name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text('أصناف لها رصيد: ${summary['item_count']} • إجمالي الوحدات: ${summary['total_quantity']}'),
+              trailing: Text(money(summary['stock_value']), style: const TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          )).toList());
+        },
+      ),
+      const SizedBox(height: 16),
       const Text('أعمار الديون', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
       const Padding(padding: EdgeInsets.only(top: 4, bottom: 8),
         child: Text('التصنيف محسوب من تاريخ الفاتورة؛ لا يوجد تاريخ استحقاق مستقل محفوظ حاليًا.', style: TextStyle(color: Colors.black54, fontSize: 12))),
