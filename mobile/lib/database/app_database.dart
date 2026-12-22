@@ -10,7 +10,7 @@ class AppDatabase {
     final root = await getDatabasesPath();
     _db = await openDatabase(
       p.join(root, 'nasser_soft.db'),
-      version: 3,
+      version: 4,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
         await db.execute('PRAGMA journal_mode = WAL');
@@ -19,6 +19,7 @@ class AppDatabase {
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) await _createAdvancedTables(db);
         if (oldVersion < 3) await db.execute("ALTER TABLE journal_lines ADD COLUMN currency_code TEXT NOT NULL DEFAULT 'YER'");
+        if (oldVersion < 4) await _createVoucherTables(db);
       },
     );
     return _db!;
@@ -92,6 +93,21 @@ class AppDatabase {
     batch.insert('settings', {'key':'currency','value':'YER'});
     await batch.commit(noResult: true);
     await _createAdvancedTables(db);
+    await _createVoucherTables(db);
+  }
+
+  Future<void> _createVoucherTables(DatabaseExecutor db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS vouchers(
+      id TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE,
+      type TEXT NOT NULL CHECK(type IN ('RECEIPT','PAYMENT')),
+      date TEXT NOT NULL, party_id TEXT, party_name TEXT NOT NULL, invoice_id TEXT,
+      cashbox_id TEXT NOT NULL, amount REAL NOT NULL CHECK(amount > 0),
+      currency_code TEXT NOT NULL, payment_method TEXT NOT NULL DEFAULT 'cash',
+      reference TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+      journal_header_id TEXT NOT NULL
+    )''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_vouchers_date ON vouchers(date)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_vouchers_party ON vouchers(party_id, date)');
   }
 
   Future<void> _createAdvancedTables(DatabaseExecutor db) async {
@@ -285,6 +301,59 @@ class AppDatabase {
       }
     });
   }
+
+  Future<void> recordPartyVoucher({
+    required String type, required String partyName, String? partyId,
+    String? invoiceId, required String cashboxId, required double amount,
+    String paymentMethod = 'cash', String reference = '', String notes = '',
+  }) async {
+    if ((type != 'RECEIPT' && type != 'PAYMENT') || !amount.isFinite || amount <= 0) throw Exception('نوع السند أو المبلغ غير صحيح');
+    final db = await database;
+    await db.transaction((txn) async {
+      final boxes = await txn.query('cashboxes', where: 'id = ? AND is_active = 1', whereArgs: [cashboxId], limit: 1);
+      if (boxes.isEmpty) throw Exception('الصندوق غير موجود أو غير نشط');
+      final box = boxes.first;
+      final currency = box['currency_code'] as String;
+      Map<String, Object?>? invoice;
+      if (invoiceId != null) {
+        final found = await txn.query('invoices', where: 'id = ?', whereArgs: [invoiceId], limit: 1);
+        if (found.isEmpty) throw Exception('الفاتورة المرتبطة غير موجودة');
+        invoice = found.first;
+        if (invoice['type'] != (type == 'RECEIPT' ? 'SALE' : 'SUPPLY')) throw Exception('نوع السند لا يتوافق مع الفاتورة');
+        final remaining = (invoice['balance_amount'] as num).toDouble();
+        if (amount > remaining + 0.000001) throw Exception('المبلغ أكبر من الرصيد المتبقي للفاتورة');
+        if (partyId != null && invoice['party_id'] != null && partyId != invoice['party_id']) throw Exception('الطرف لا يطابق طرف الفاتورة');
+      }
+      final now = DateTime.now().toIso8601String();
+      final voucherId = id();
+      final headerId = 'h_voucher_' + voucherId;
+      final number = (type == 'RECEIPT' ? 'REC-' : 'PAY-') + DateTime.now().millisecondsSinceEpoch.toString();
+      final party = invoice?['party_name']?.toString() ?? partyName.trim();
+      if (party.isEmpty) throw Exception('اسم العميل أو المورد مطلوب');
+      final partyAccount = type == 'RECEIPT' ? 'acc_receivable' : 'acc_payable';
+      final cashAccount = box['account_id'] as String;
+      final description = (type == 'RECEIPT' ? 'سند قبض ' : 'سند صرف ') + number + ' - ' + party;
+      await txn.insert('journal_headers', {'id':headerId,'date':now,'description':description,'tx_type':type,'party_id':partyId ?? invoice?['party_id'],'invoice_id':invoiceId});
+      if (type == 'RECEIPT') {
+        await txn.insert('journal_lines', {'id':headerId+'_1','header_id':headerId,'account_id':cashAccount,'debit':amount,'credit':0,'note':'قبض من '+party,'currency_code':currency});
+        await txn.insert('journal_lines', {'id':headerId+'_2','header_id':headerId,'account_id':partyAccount,'debit':0,'credit':amount,'note':'تخفيض ذمة العميل','currency_code':currency});
+      } else {
+        await txn.insert('journal_lines', {'id':headerId+'_1','header_id':headerId,'account_id':partyAccount,'debit':amount,'credit':0,'note':'تخفيض ذمة المورد','currency_code':currency});
+        await txn.insert('journal_lines', {'id':headerId+'_2','header_id':headerId,'account_id':cashAccount,'debit':0,'credit':amount,'note':'صرف للمورد '+party,'currency_code':currency});
+      }
+      await txn.insert('vouchers', {'id':voucherId,'number':number,'type':type,'date':now,'party_id':partyId ?? invoice?['party_id'],'party_name':party,'invoice_id':invoiceId,'cashbox_id':cashboxId,'amount':amount,'currency_code':currency,'payment_method':paymentMethod,'reference':reference,'notes':notes,'journal_header_id':headerId});
+      await txn.insert('cashbox_transactions', {'id':voucherId,'cashbox_id':cashboxId,'direction':type == 'RECEIPT' ? 'IN' : 'OUT','amount':amount,'currency_code':currency,'date':now,'description':description,'account_id':partyAccount,'journal_header_id':headerId});
+      if (invoice != null) {
+        final paid = (invoice['paid_amount'] as num).toDouble() + amount;
+        final balance = (invoice['balance_amount'] as num).toDouble() - amount;
+        await txn.update('invoices', {'paid_amount':paid,'balance_amount':balance < 0 ? 0 : balance}, where:'id = ?', whereArgs:[invoiceId]);
+      }
+    });
+  }
+
+  Future<List<Map<String,Object?>>> vouchers({int limit = 200}) async =>
+      (await database).rawQuery('''SELECT v.*, c.name AS cashbox_name FROM vouchers v
+        LEFT JOIN cashboxes c ON c.id=v.cashbox_id ORDER BY v.date DESC LIMIT ?''', [limit]);
 
   Future<Map<String,dynamic>> dashboard() async {
     final db = await database;
