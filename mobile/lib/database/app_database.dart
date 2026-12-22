@@ -327,20 +327,20 @@ class AppDatabase {
       }
       final now = DateTime.now().toIso8601String();
       final voucherId = id();
-      final headerId = 'h_voucher_' + voucherId;
-      final number = (type == 'RECEIPT' ? 'REC-' : 'PAY-') + DateTime.now().millisecondsSinceEpoch.toString();
+      final headerId = 'h_voucher_$voucherId';
+      final number = '${type == 'RECEIPT' ? 'REC-' : 'PAY-'}${DateTime.now().millisecondsSinceEpoch}';
       final party = invoice?['party_name']?.toString() ?? partyName.trim();
       if (party.isEmpty) throw Exception('اسم العميل أو المورد مطلوب');
       final partyAccount = type == 'RECEIPT' ? 'acc_receivable' : 'acc_payable';
       final cashAccount = box['account_id'] as String;
-      final description = (type == 'RECEIPT' ? 'سند قبض ' : 'سند صرف ') + number + ' - ' + party;
+      final description = '${type == 'RECEIPT' ? 'سند قبض ' : 'سند صرف '}$number - $party';
       await txn.insert('journal_headers', {'id':headerId,'date':now,'description':description,'tx_type':type,'party_id':partyId ?? invoice?['party_id'],'invoice_id':invoiceId});
       if (type == 'RECEIPT') {
-        await txn.insert('journal_lines', {'id':headerId+'_1','header_id':headerId,'account_id':cashAccount,'debit':amount,'credit':0,'note':'قبض من '+party,'currency_code':currency});
-        await txn.insert('journal_lines', {'id':headerId+'_2','header_id':headerId,'account_id':partyAccount,'debit':0,'credit':amount,'note':'تخفيض ذمة العميل','currency_code':currency});
+        await txn.insert('journal_lines', {'id':'${headerId}_1','header_id':headerId,'account_id':cashAccount,'debit':amount,'credit':0,'note':'قبض من $party','currency_code':currency});
+        await txn.insert('journal_lines', {'id':'${headerId}_2','header_id':headerId,'account_id':partyAccount,'debit':0,'credit':amount,'note':'تخفيض ذمة العميل','currency_code':currency});
       } else {
-        await txn.insert('journal_lines', {'id':headerId+'_1','header_id':headerId,'account_id':partyAccount,'debit':amount,'credit':0,'note':'تخفيض ذمة المورد','currency_code':currency});
-        await txn.insert('journal_lines', {'id':headerId+'_2','header_id':headerId,'account_id':cashAccount,'debit':0,'credit':amount,'note':'صرف للمورد '+party,'currency_code':currency});
+        await txn.insert('journal_lines', {'id':'${headerId}_1','header_id':headerId,'account_id':partyAccount,'debit':amount,'credit':0,'note':'تخفيض ذمة المورد','currency_code':currency});
+        await txn.insert('journal_lines', {'id':'${headerId}_2','header_id':headerId,'account_id':cashAccount,'debit':0,'credit':amount,'note':'صرف للمورد $party','currency_code':currency});
       }
       await txn.insert('vouchers', {'id':voucherId,'number':number,'type':type,'date':now,'party_id':partyId ?? invoice?['party_id'],'party_name':party,'invoice_id':invoiceId,'cashbox_id':cashboxId,'amount':amount,'currency_code':currency,'payment_method':paymentMethod,'reference':reference,'notes':notes,'journal_header_id':headerId});
       await txn.insert('cashbox_transactions', {'id':voucherId,'cashbox_id':cashboxId,'direction':type == 'RECEIPT' ? 'IN' : 'OUT','amount':amount,'currency_code':currency,'date':now,'description':description,'account_id':partyAccount,'journal_header_id':headerId});
@@ -369,10 +369,10 @@ class AppDatabase {
       if (accounts.length != 2) throw Exception('أحد الحسابات غير موجود');
       final currencies = await txn.query('currencies', where:'code = ?', whereArgs:[currencyCode], limit:1);
       if (currencies.isEmpty) throw Exception('العملة غير معرفة في النظام');
-      final header = 'h_manual_' + id();
+      final header = 'h_manual_${id()}';
       await txn.insert('journal_headers', {'id':header,'date':DateTime.now().toIso8601String(),'description':description.trim(),'tx_type':'MANUAL'});
-      await txn.insert('journal_lines', {'id':header+'_1','header_id':header,'account_id':debitAccountId,'debit':amount,'credit':0,'note':'مدين','currency_code':currencyCode});
-      await txn.insert('journal_lines', {'id':header+'_2','header_id':header,'account_id':creditAccountId,'debit':0,'credit':amount,'note':'دائن','currency_code':currencyCode});
+      await txn.insert('journal_lines', {'id':'${header}_1','header_id':header,'account_id':debitAccountId,'debit':amount,'credit':0,'note':'مدين','currency_code':currencyCode});
+      await txn.insert('journal_lines', {'id':'${header}_2','header_id':header,'account_id':creditAccountId,'debit':0,'credit':amount,'note':'دائن','currency_code':currencyCode});
     });
   }
   Future<List<Map<String,Object?>>> vouchers({int limit = 200}) async =>
