@@ -210,18 +210,30 @@ const App: React.FC = () => {
   }, [lines, accounts, parties, headers]);
 
   const handleCreateInvoice = (newInvoice: Invoice) => {
-    if (!Number.isFinite(newInvoice.total) || newInvoice.total <= 0) {
-      alert('لا يمكن حفظ فاتورة بإجمالي غير صالح.');
+    const invoiceAmounts = [newInvoice.subtotal, newInvoice.totalDiscount, newInvoice.totalTax, newInvoice.total, newInvoice.paidAmount];
+    if (invoiceAmounts.some(value => !Number.isFinite(value) || value < 0) ||
+        newInvoice.totalDiscount > newInvoice.subtotal ||
+        Math.abs(newInvoice.total - (newInvoice.subtotal - newInvoice.totalDiscount + newInvoice.totalTax)) > 0.005 ||
+        !Array.isArray(newInvoice.items) || newInvoice.items.length === 0 ||
+        newInvoice.items.some(item => !Number.isFinite(item.quantity) || item.quantity <= 0 ||
+          !Number.isFinite(item.price) || item.price < 0 || !Number.isFinite(item.discount) ||
+          item.discount < 0 || !Number.isFinite(item.taxAmount) || item.taxAmount < 0)) {
+      alert('بيانات الفاتورة أو إجمالياتها غير صحيحة؛ لم يتم حفظها.');
       return;
     }
     if (!Number.isFinite(newInvoice.paidAmount) || newInvoice.paidAmount < 0 || newInvoice.paidAmount > newInvoice.total) {
       alert('المبلغ المدفوع يجب أن يكون بين صفر وإجمالي الفاتورة.');
       return;
     }
+    const missingProduct = newInvoice.items.find(item => !inventory.some(row => row.id === item.productId));
+    if (missingProduct) {
+      alert(`المنتج غير موجود في المخزون: ${missingProduct.name}`);
+      return;
+    }
     if (newInvoice.type === 'SALE') {
       const insufficient = newInvoice.items.find(item => {
         const product = inventory.find(row => row.id === item.productId);
-        return !product || !Number.isFinite(item.quantity) || item.quantity <= 0 || product.quantity < item.quantity;
+        return !product || product.quantity < item.quantity;
       });
       if (insufficient) {
         const product = inventory.find(row => row.id === insufficient.productId);
@@ -303,7 +315,8 @@ const App: React.FC = () => {
       });
     }
 
-    const journalError = validateJournalEntry(newLines);
+    const postedLines = newLines.filter(line => line.debit > 0 || line.credit > 0);
+    const journalError = validateJournalEntry(postedLines);
     if (journalError) {
       alert(journalError + ' لم تُحفظ الفاتورة ولم تتغير بيانات المخزون.');
       return;
@@ -316,7 +329,7 @@ const App: React.FC = () => {
       }]);
     }
     setHeaders(prev => [header, ...prev]);
-    setLines(prev => [...prev, ...newLines]);
+    setLines(prev => [...prev, ...postedLines]);
     setInventory(updatedInventory);
     setInvoices(prev => [newInvoice, ...prev]);
     setActiveTab('transactions');
@@ -331,7 +344,7 @@ const App: React.FC = () => {
     const newItem: InventoryItem = { ...item, id: itemId };
     setInventory(prev => [...prev, newItem]);
 
-    if (newItem.quantity > 0) {
+    if (newItem.quantity > 0 && newItem.cost > 0) {
       const headerId = `h_open_${itemId}`;
       const header: JournalHeader = {
         id: headerId,
