@@ -266,7 +266,8 @@ class _HomePageState extends State<HomePage> {
                   value: ratio, minHeight: 9, color: color, backgroundColor: Colors.black12,
                 )),
                 const SizedBox(height: 3),
-                Text('ربح: ${money(profit)} • مبيعات: ${money(item['net_sales'])}', style: const TextStyle(fontSize: 11, color: Colors.black54)),\n                Text(item['is_historical_cost'] == true ? 'التكلفة: محفوظة وقت البيع' : 'التكلفة: تقديرية للسجلات القديمة', style: TextStyle(fontSize: 10, color: item['is_historical_cost'] == true ? Colors.teal : Colors.deepOrange)),
+                Text('ربح: ${money(profit)} • مبيعات: ${money(item['net_sales'])}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                Text(item['is_historical_cost'] == true ? 'التكلفة: محفوظة وقت البيع' : 'التكلفة: تقديرية للسجلات القديمة', style: TextStyle(fontSize: 10, color: item['is_historical_cost'] == true ? Colors.teal : Colors.deepOrange)),
               ]),
             );
           }),
