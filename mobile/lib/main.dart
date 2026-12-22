@@ -96,6 +96,56 @@ class _HomePageState extends State<HomePage> {
     const SizedBox(height:20),OutlinedButton.icon(onPressed:backup,icon:const Icon(Icons.backup),label:const Text('نسخ احتياطي واستعادة')),
   ]));
   Widget metric(String title,Object? value,String icon,Color color)=>SizedBox(width:(MediaQuery.of(context).size.width-42)/2,child:Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(icon=='payments'?Icons.payments:icon=='trending_down'?Icons.trending_down:icon=='account_balance_wallet'?Icons.account_balance_wallet:icon=='inventory_2'?Icons.inventory_2:icon=='person'?Icons.person:Icons.store,color:color),const SizedBox(height:8),Text(title,style:const TextStyle(color:Colors.black54,fontSize:12)),const SizedBox(height:4),Text(money(value),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:18))]))));
+  Future<void> shareInvoice(Map<String, Object?> invoice) async {
+    try {
+      final details = await db.invoiceDetails(invoice['id'].toString());
+      final header = details['invoice'] as Map<String, Object?>;
+      final items = details['items'] as List<Map<String, Object?>>;
+      final lines = <String>[
+        'ناصر سوفت',
+        header['type'] == 'SALE' ? 'فاتورة مبيعات' : 'فاتورة مشتريات',
+        'رقم الفاتورة: ${header['number']}',
+        'التاريخ: ${header['date']}',
+        'الطرف: ${header['party_name']}',
+        '--------------------------------',
+        'الأصناف:',
+        ...items.map((item) => '${item['name']} | ${money(item['quantity'])} × ${money(item['price'])} | خصم ${money(item['discount'])} | الإجمالي ${money(item['total'])}'),
+        '--------------------------------',
+        'الإجمالي قبل الضريبة: ${money(header['subtotal'])}',
+        'الخصم: ${money(header['total_discount'])}',
+        'الضريبة: ${money(header['tax'])}',
+        'الإجمالي النهائي: ${money(header['total'])} YER',
+        'المدفوع: ${money(header['paid_amount'])} YER',
+        'المتبقي: ${money(header['balance_amount'])} YER',
+        if ((header['notes']?.toString() ?? '').trim().isNotEmpty) 'ملاحظات: ${header['notes']}',
+        '--------------------------------',
+        'تم إنشاء المستند بواسطة ناصر سوفت',
+      ];
+      await Share.share(lines.join('\n'), subject: 'فاتورة ${header['number']}');
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر تجهيز الفاتورة: $e')));
+    }
+  }
+
+  Future<void> shareVoucher(Map<String, Object?> voucher) async {
+    final receipt = voucher['type'] == 'RECEIPT';
+    final lines = [
+      'ناصر سوفت',
+      receipt ? 'سند قبض' : 'سند صرف',
+      'رقم السند: ${voucher['number']}',
+      'التاريخ: ${voucher['date']}',
+      'الطرف: ${voucher['party_name']}',
+      'الصندوق: ${voucher['cashbox_name'] ?? ''}',
+      'المبلغ: ${money(voucher['amount'])} ${voucher['currency_code']}',
+      'طريقة الدفع: ${voucher['payment_method']}',
+      if ((voucher['reference']?.toString() ?? '').trim().isNotEmpty) 'المرجع: ${voucher['reference']}',
+      if ((voucher['notes']?.toString() ?? '').trim().isNotEmpty) 'ملاحظات: ${voucher['notes']}',
+      '--------------------------------',
+      'تم إنشاء المستند بواسطة ناصر سوفت',
+    ];
+    await Share.share(lines.join('\n'), subject: '${receipt ? 'سند قبض' : 'سند صرف'} ${voucher['number']}');
+  }
+
   Widget invoicePage() => ListView(
     padding: const EdgeInsets.all(12),
     children: invoices.isEmpty
@@ -105,7 +155,10 @@ class _HomePageState extends State<HomePage> {
               leading: Icon(i['type'] == 'SALE' ? Icons.point_of_sale : Icons.shopping_cart, color: i['type'] == 'SALE' ? Colors.green : Colors.orange),
               title: Text('${i['number']} • ${i['party_name']}'),
               subtitle: Text('${i['type'] == 'SALE' ? 'مبيعات' : 'مشتريات'} | متبقي: ${money(i['balance_amount'])}'),
-              trailing: Text(money(i['total']), style: const TextStyle(fontWeight: FontWeight.bold)),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(money(i['total']), style: const TextStyle(fontWeight: FontWeight.bold)),
+                IconButton(tooltip: 'مشاركة / طباعة', onPressed: () => shareInvoice(i), icon: const Icon(Icons.print_outlined)),
+              ]),
             ),
           )).toList(),
   );
@@ -124,7 +177,10 @@ class _HomePageState extends State<HomePage> {
               color: v['type'] == 'RECEIPT' ? Colors.teal : Colors.deepOrange)),
           title: Text('${v['number']} • ${v['party_name']}'),
           subtitle: Text('${v['type'] == 'RECEIPT' ? 'سند قبض' : 'سند صرف'} • ${v['cashbox_name'] ?? ''} • ${v['date']}'),
-          trailing: Text(money(v['amount']), style: const TextStyle(fontWeight: FontWeight.bold)),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(money(v['amount']), style: const TextStyle(fontWeight: FontWeight.bold)),
+            IconButton(tooltip: 'مشاركة / طباعة', onPressed: () => shareVoucher(v), icon: const Icon(Icons.print_outlined)),
+          ]),
         )),
     ]),
   );
