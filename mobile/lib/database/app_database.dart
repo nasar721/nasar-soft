@@ -321,11 +321,11 @@ class AppDatabase {
       SUM(CASE WHEN type='SALE' THEN total ELSE 0 END) AS sales,
       SUM(CASE WHEN type='SUPPLY' THEN total ELSE 0 END) AS purchases,
       COUNT(*) AS invoice_count FROM invoices GROUP BY substr(date,1,7) ORDER BY month DESC LIMIT 12''');
-    final movements = await db.rawQuery('''SELECT
+    final movements = await db.rawQuery('''SELECT currency_code,
       SUM(CASE WHEN direction='IN' THEN amount ELSE 0 END) AS cash_in,
       SUM(CASE WHEN direction='OUT' THEN amount ELSE 0 END) AS cash_out
-      FROM cashbox_transactions''');
-    return {'monthly':monthly,'cash_in':movements.first['cash_in'] ?? 0,'cash_out':movements.first['cash_out'] ?? 0};
+      FROM cashbox_transactions GROUP BY currency_code ORDER BY currency_code''');
+    return {'monthly':monthly,'cash_movements':movements};
   }
 
   Future<Map<String,dynamic>> exportAll() async {
