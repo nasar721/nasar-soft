@@ -320,6 +320,74 @@ class AppDatabase {
     });
   }
 
+  Future<void> transferCashboxFunds({
+    required String fromCashboxId,
+    required String toCashboxId,
+    required double amount,
+    String description = '',
+  }) async {
+    if (!amount.isFinite || amount <= 0 || fromCashboxId == toCashboxId) {
+      throw Exception('تحقق من الصندوقين وقيمة التحويل');
+    }
+    final db = await database;
+    await db.transaction((txn) async {
+      final source = await txn.query('cashboxes',
+          where: 'id = ? AND is_active = 1', whereArgs: [fromCashboxId], limit: 1);
+      final destination = await txn.query('cashboxes',
+          where: 'id = ? AND is_active = 1', whereArgs: [toCashboxId], limit: 1);
+      if (source.isEmpty || destination.isEmpty) {
+        throw Exception('يجب اختيار صندوقين نشطين');
+      }
+      final from = source.first;
+      final to = destination.first;
+      if (from['currency_code'] != to['currency_code']) {
+        throw Exception('التحويل المباشر يتطلب تطابق العملة؛ استخدم عملية صرف عملة منفصلة عند اختلاف العملتين');
+      }
+      final currency = from['currency_code'] as String;
+      final sourceAccount = from['account_id'] as String;
+      final destinationAccount = to['account_id'] as String;
+      final balanceRows = await txn.rawQuery(
+        'SELECT COALESCE(SUM(debit-credit),0) AS balance FROM journal_lines WHERE account_id = ? AND currency_code = ?',
+        [sourceAccount, currency],
+      );
+      final available = (balanceRows.first['balance'] as num).toDouble();
+      if (available + 0.000001 < amount) {
+        throw Exception('رصيد الصندوق المصدر غير كافٍ لإتمام التحويل');
+      }
+      final now = DateTime.now().toIso8601String();
+      final transactionId = id();
+      final headerId = 'h_transfer_$transactionId';
+      final memo = description.trim().isEmpty
+          ? 'تحويل من ${from['name']} إلى ${to['name']}'
+          : description.trim();
+      await txn.insert('journal_headers', {
+        'id': headerId, 'date': now, 'description': memo, 'tx_type': 'TRANSFER',
+      });
+      await txn.insert('journal_lines', {
+        'id': '${headerId}_1', 'header_id': headerId,
+        'account_id': sourceAccount, 'debit': 0, 'credit': amount,
+        'note': 'تحويل إلى ${to['name']}', 'currency_code': currency,
+      });
+      await txn.insert('journal_lines', {
+        'id': '${headerId}_2', 'header_id': headerId,
+        'account_id': destinationAccount, 'debit': amount, 'credit': 0,
+        'note': 'تحويل من ${from['name']}', 'currency_code': currency,
+      });
+      await txn.insert('cashbox_transactions', {
+        'id': '${transactionId}_out', 'cashbox_id': fromCashboxId,
+        'direction': 'OUT', 'amount': amount, 'currency_code': currency,
+        'date': now, 'description': memo, 'account_id': destinationAccount,
+        'journal_header_id': headerId,
+      });
+      await txn.insert('cashbox_transactions', {
+        'id': '${transactionId}_in', 'cashbox_id': toCashboxId,
+        'direction': 'IN', 'amount': amount, 'currency_code': currency,
+        'date': now, 'description': memo, 'account_id': sourceAccount,
+        'journal_header_id': headerId,
+      });
+    });
+  }
+
   Future<List<Map<String,Object?>>> cashboxBalances() async {
     final db = await database;
     return db.rawQuery('''SELECT c.*, COALESCE(SUM(j.debit-j.credit),0) AS balance
