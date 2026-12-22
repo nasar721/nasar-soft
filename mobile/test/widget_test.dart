@@ -1,8 +1,80 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nasser_soft/database/app_database.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
-  test('database singleton is available', () {
-    expect(AppDatabase.instance, isNotNull);
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    final databasePath = p.join(await databaseFactory.getDatabasesPath(), 'nasser_soft.db');
+    await databaseFactory.deleteDatabase(databasePath);
+  });
+
+  test('warehouse transfer updates balances and records paired movements', () async {
+    final appDb = AppDatabase.instance;
+    final sql = await appDb.database;
+
+    await appDb.addProduct({
+      'id': 'test_product_warehouse',
+      'name': 'صنف اختبار المستودعات',
+      'sku': 'TEST-WH-01',
+      'category': 'اختبار',
+      'price': 15.0,
+      'cost': 8.0,
+      'quantity': 10.0,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+    await appDb.createWarehouse(name: 'مستودع الاختبار');
+
+    final warehouses = await appDb.rows('warehouses', orderBy: 'name');
+    final destination = warehouses.singleWhere(
+      (row) => row['name'] == 'مستودع الاختبار',
+    );
+    final destinationId = destination['id'] as String;
+
+    await appDb.transferWarehouseStock(
+      productId: 'test_product_warehouse',
+      fromWarehouseId: 'warehouse_main',
+      toWarehouseId: destinationId,
+      quantity: 4,
+      notes: 'اختبار تحويل',
+    );
+
+    final sourceRows = await appDb.warehouseBalances('warehouse_main');
+    final destinationRows = await appDb.warehouseBalances(destinationId);
+    final source = sourceRows.singleWhere(
+      (row) => row['product_id'] == 'test_product_warehouse',
+    );
+    final target = destinationRows.singleWhere(
+      (row) => row['product_id'] == 'test_product_warehouse',
+    );
+    expect((source['quantity'] as num).toDouble(), 6);
+    expect((target['quantity'] as num).toDouble(), 4);
+
+    final movements = await appDb.stockMovementReport(destinationId);
+    expect(movements.where((row) => row['movement_type'] == 'TRANSFER_IN'), hasLength(1));
+
+    final summary = await appDb.warehouseStockSummary();
+    final summaryRow = summary.singleWhere(
+      (row) => row['warehouse_id'] == destinationId,
+    );
+    expect((summaryRow['stock_value'] as num).toDouble(), 32);
+
+    final backup = await appDb.exportAll();
+    expect(backup['warehouses'], isA<List>());
+    expect(backup['warehouse_stock'], isA<List>());
+    expect(backup['stock_movements'], isA<List>());
+
+    await appDb.importAll(backup);
+    final restored = await appDb.warehouseBalances(destinationId);
+    final restoredRow = restored.singleWhere(
+      (row) => row['product_id'] == 'test_product_warehouse',
+    );
+    expect((restoredRow['quantity'] as num).toDouble(), 4);
+
+    await sql.close();
   });
 }
