@@ -128,6 +128,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> shareVoucher(Map<String, Object?> voucher) async {
+    try {
     final receipt = voucher['type'] == 'RECEIPT';
     final lines = [
       'ناصر سوفت',
@@ -144,6 +145,13 @@ class _HomePageState extends State<HomePage> {
       'تم إنشاء المستند بواسطة ناصر سوفت',
     ];
     await Share.share(lines.join('\n'), subject: '${receipt ? 'سند قبض' : 'سند صرف'} ${voucher['number']}');
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر مشاركة السند: $e')),
+        );
+      }
+    }
   }
 
   Widget invoicePage() => ListView(
