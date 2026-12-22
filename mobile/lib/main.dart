@@ -1,8 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -22,7 +21,7 @@ class NasserSoftApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     locale: const Locale('ar'),
     supportedLocales: const [Locale('ar'), Locale('en')],
-    localizationsDelegates: const [GlobalMaterialLocalizations.delegate,GlobalWidgetsLocalizations.delegate,GlobalCupertinoLocalizations.delegate],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff1457a6)),useMaterial3:true,scaffoldBackgroundColor:const Color(0xfff5f7fb),inputDecorationTheme:const InputDecorationTheme(border:OutlineInputBorder(),filled:true,fillColor:Colors.white)),
     home: const HomePage(),
   );
@@ -169,7 +168,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> editParty() async {
     final name=TextEditingController(),phone=TextEditingController(),address=TextEditingController(),balance=TextEditingController();
     String type='CUSTOMER';
-    final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,set)=>AlertDialog(title:const Text('إضافة عميل أو مورد'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[field(name,'الاسم'),DropdownButtonFormField<String>(value:type,decoration:const InputDecoration(labelText:'النوع'),items:const [DropdownMenuItem(value:'CUSTOMER',child:Text('عميل')),DropdownMenuItem(value:'SUPPLIER',child:Text('مورد'))],onChanged:(v)=>set(()=>type=v??'CUSTOMER')),field(phone,'الهاتف'),field(address,'العنوان'),field(balance,'الرصيد الافتتاحي',number:true)])),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('حفظ'))])));
+    final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,set)=>AlertDialog(title:const Text('إضافة عميل أو مورد'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[field(name,'الاسم'),DropdownButtonFormField<String>(initialValue:type,decoration:const InputDecoration(labelText:'النوع'),items:const [DropdownMenuItem(value:'CUSTOMER',child:Text('عميل')),DropdownMenuItem(value:'SUPPLIER',child:Text('مورد'))],onChanged:(v)=>set(()=>type=v??'CUSTOMER')),field(phone,'الهاتف'),field(address,'العنوان'),field(balance,'الرصيد الافتتاحي',number:true)])),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('حفظ'))])));
     if(ok==true&&name.text.trim().isNotEmpty){await db.addParty({'id':newId(),'name':name.text.trim(),'type':type,'phone':phone.text,'address':address.text,'initial_balance':double.tryParse(balance.text)??0,'created_at':DateTime.now().toIso8601String()});await refresh();}
   }
   Widget field(TextEditingController c,String label,{bool number=false})=>Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(controller:c,keyboardType:number?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label)));
@@ -178,9 +177,9 @@ class _HomePageState extends State<HomePage> {
     String type='SALE',selected=products.first['id'].toString(); final partyController=TextEditingController(),qty=TextEditingController(text:'1'),price=TextEditingController(text:products.first['price'].toString()),paid=TextEditingController(text:'0'),tax=TextEditingController(text:'0');
     final chosen=<Map<String,dynamic>>[];
     final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,set)=>AlertDialog(title:const Text('إنشاء فاتورة'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-      DropdownButtonFormField<String>(value:type,decoration:const InputDecoration(labelText:'نوع الفاتورة'),items:const [DropdownMenuItem(value:'SALE',child:Text('مبيعات')),DropdownMenuItem(value:'SUPPLY',child:Text('مشتريات'))],onChanged:(v)=>set(()=>type=v??'SALE')),
+      DropdownButtonFormField<String>(initialValue:type,decoration:const InputDecoration(labelText:'نوع الفاتورة'),items:const [DropdownMenuItem(value:'SALE',child:Text('مبيعات')),DropdownMenuItem(value:'SUPPLY',child:Text('مشتريات'))],onChanged:(v)=>set(()=>type=v??'SALE')),
       field(partyController,'اسم العميل / المورد'),
-      DropdownButtonFormField<String>(value:selected,decoration:const InputDecoration(labelText:'الصنف'),items:products.map((p)=>DropdownMenuItem(value:p['id'].toString(),child:Text('${p['name']} • ${money(p['price'])}'))).toList(),onChanged:(v)=>set(() { selected=v??selected; final chosenProduct=products.firstWhere((p)=>p['id']==selected); price.text=chosenProduct['price'].toString(); })),
+      DropdownButtonFormField<String>(initialValue:selected,decoration:const InputDecoration(labelText:'الصنف'),items:products.map((p)=>DropdownMenuItem(value:p['id'].toString(),child:Text('${p['name']} • ${money(p['price'])}'))).toList(),onChanged:(v)=>set(() { selected=v??selected; final chosenProduct=products.firstWhere((p)=>p['id']==selected); price.text=chosenProduct['price'].toString(); })),
       field(qty,'الكمية',number:true),field(price,'سعر الوحدة',number:true),field(tax,'الضريبة %',number:true),field(paid,'المبلغ المدفوع',number:true),
       OutlinedButton.icon(onPressed:(){final p=products.firstWhere((x)=>x['id']==selected);set(()=>chosen.add({'product_id':selected,'quantity':double.tryParse(qty.text)??1,'price':double.tryParse(price.text)??(p['price'] as num).toDouble(),'discount':0}));ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تمت إضافة الصنف للفاتورة')));},icon:const Icon(Icons.add),label:const Text('إضافة الصنف المحدد')),
       Text('الأصناف المضافة: ${chosen.length}')
