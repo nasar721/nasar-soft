@@ -320,6 +320,7 @@ class AppDatabase {
         if (found.isEmpty) throw Exception('الفاتورة المرتبطة غير موجودة');
         invoice = found.first;
         if (invoice['type'] != (type == 'RECEIPT' ? 'SALE' : 'SUPPLY')) throw Exception('نوع السند لا يتوافق مع الفاتورة');
+        if (currency != 'YER') throw Exception('الفواتير الحالية مسجلة بالريال اليمني؛ اختر صندوقًا بالريال اليمني لربط السند بها');
         final remaining = (invoice['balance_amount'] as num).toDouble();
         if (amount > remaining + 0.000001) throw Exception('المبلغ أكبر من الرصيد المتبقي للفاتورة');
         if (partyId != null && invoice['party_id'] != null && partyId != invoice['party_id']) throw Exception('الطرف لا يطابق طرف الفاتورة');
@@ -563,7 +564,7 @@ class AppDatabase {
     final db = await database;
     return db.transaction((txn) async {
       final result = <String,dynamic>{'format':'nasser-soft-sqlite-backup','version':3,'createdAt':DateTime.now().toIso8601String()};
-      for (final table in ['accounts','parties','products','employees','invoices','invoice_items','journal_headers','journal_lines','settings','currencies','cashboxes','cashbox_transactions','learning_rules']) {
+      for (final table in ['accounts','parties','products','employees','invoices','invoice_items','journal_headers','journal_lines','settings','currencies','cashboxes','cashbox_transactions','learning_rules','vouchers']) {
         result[table] = await txn.query(table);
       }
       return result;
@@ -573,7 +574,7 @@ class AppDatabase {
   Future<void> importAll(Map<String,dynamic> data) async {
     if (data['format'] != 'nasser-soft-sqlite-backup' || (data['version'] != 1 && data['version'] != 2 && data['version'] != 3)) throw Exception('ملف النسخة الاحتياطية غير مدعوم');
     final db = await database;
-    final tables = ['journal_lines','journal_headers','invoice_items','invoices','employees','products','parties','cashbox_transactions','cashboxes','accounts','currencies','settings','learning_rules'];
+    final tables = ['journal_lines','journal_headers','invoice_items','invoices','employees','products','parties','vouchers','cashbox_transactions','cashboxes','accounts','currencies','settings','learning_rules'];
     await db.transaction((txn) async {
       for (final table in tables) { await txn.delete(table); }
       for (final table in tables.reversed) {
