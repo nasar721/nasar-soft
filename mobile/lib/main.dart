@@ -342,7 +342,9 @@ class _HomePageState extends State<HomePage> {
       }.entries)
         Card(child: ListTile(title: Text(entry.key), trailing: Text(entry.value is num ? money(entry.value) : '${entry.value ?? 0}', style: const TextStyle(fontWeight: FontWeight.bold)))), 
       const SizedBox(height: 16),
-      profitMarginSection(),\n      const SizedBox(height: 16),\n      const Text('أعمار الديون', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      profitMarginSection(),
+      const SizedBox(height: 16),
+      const Text('أعمار الديون', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
       const Padding(padding: EdgeInsets.only(top: 4, bottom: 8),
         child: Text('التصنيف محسوب من تاريخ الفاتورة؛ لا يوجد تاريخ استحقاق مستقل محفوظ حاليًا.', style: TextStyle(color: Colors.black54, fontSize: 12))),
       Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
