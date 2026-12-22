@@ -361,6 +361,20 @@ class AppDatabase {
     });
   }
 
+  Future<void> recordJournalEntry({required String description, required String debitAccountId, required String creditAccountId, required double amount, required String currencyCode}) async {
+    if (description.trim().isEmpty || debitAccountId == creditAccountId || !amount.isFinite || amount <= 0) throw Exception('تحقق من البيان والحسابين والمبلغ');
+    final db = await database;
+    await db.transaction((txn) async {
+      final accounts = await txn.query('accounts', where:'id IN (?,?)', whereArgs:[debitAccountId,creditAccountId]);
+      if (accounts.length != 2) throw Exception('أحد الحسابات غير موجود');
+      final currencies = await txn.query('currencies', where:'code = ?', whereArgs:[currencyCode], limit:1);
+      if (currencies.isEmpty) throw Exception('العملة غير معرفة في النظام');
+      final header = 'h_manual_' + id();
+      await txn.insert('journal_headers', {'id':header,'date':DateTime.now().toIso8601String(),'description':description.trim(),'tx_type':'MANUAL'});
+      await txn.insert('journal_lines', {'id':header+'_1','header_id':header,'account_id':debitAccountId,'debit':amount,'credit':0,'note':'مدين','currency_code':currencyCode});
+      await txn.insert('journal_lines', {'id':header+'_2','header_id':header,'account_id':creditAccountId,'debit':0,'credit':amount,'note':'دائن','currency_code':currencyCode});
+    });
+  }
   Future<List<Map<String,Object?>>> vouchers({int limit = 200}) async =>
       (await database).rawQuery('''SELECT v.*, c.name AS cashbox_name FROM vouchers v
         LEFT JOIN cashboxes c ON c.id=v.cashbox_id ORDER BY v.date DESC LIMIT ?''', [limit]);
