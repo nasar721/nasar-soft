@@ -231,9 +231,9 @@ class _HomePageState extends State<HomePage> {
         child: Text('سيظهر تحليل هوامش الربح بعد تسجيل فواتير مبيعات وإدخال تكلفة الأصناف.'),
       ));
     }
-    final highest = profitAnalysis.fold<double>(0, (value, item) {
+    final highestAbsoluteProfit = profitAnalysis.fold<double>(0, (value, item) {
       final profit = (item['gross_profit'] as num?)?.toDouble() ?? 0;
-      return profit > value ? profit : value;
+      return profit.abs() > value ? profit.abs() : value;
     });
     final topMargin = profitAnalysis.reduce((a, b) =>
       ((a['margin_percent'] as num?)?.toDouble() ?? -999) >
@@ -254,8 +254,16 @@ class _HomePageState extends State<HomePage> {
             final item = profitAnalysis[index];
             final profit = (item['gross_profit'] as num?)?.toDouble() ?? 0;
             final margin = (item['margin_percent'] as num?)?.toDouble() ?? 0;
-            final ratio = highest > 0 ? (profit / highest).clamp(0.0, 1.0).toDouble() : 0.0;
-            final color = margin < 10 ? Colors.deepOrange : margin < 25 ? Colors.amber.shade800 : Colors.teal;
+            final ratio = highestAbsoluteProfit > 0
+                ? (profit.abs() / highestAbsoluteProfit).clamp(0.0, 1.0).toDouble()
+                : 0.0;
+            final color = profit < 0
+                ? Colors.red
+                : margin < 10
+                    ? Colors.deepOrange
+                    : margin < 25
+                        ? Colors.amber.shade800
+                        : Colors.teal;
             return Padding(
               padding: const EdgeInsets.only(bottom: 14),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
