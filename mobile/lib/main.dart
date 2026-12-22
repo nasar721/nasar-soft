@@ -726,6 +726,38 @@ class _HomePageState extends State<HomePage> {
         if(snapshot.hasError) Text('تعذر تحميل الأرصدة: ${snapshot.error}'),
         if(snapshot.hasData) ...[
           Text('أرصدة الأصناف (${balances.length})',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
+          FutureBuilder<List<Map<String,Object?>>>(
+            future: db.stockMovementReport(selectedWarehouseId,limit:100),
+            builder:(context,movementsSnapshot){
+              final movements=movementsSnapshot.data??<Map<String,Object?>>[];
+              return Card(child:ExpansionTile(
+                leading:const Icon(Icons.history),
+                title:const Text('سجل حركة المخزون'),
+                subtitle:Text('${movements.length} حركة حديثة'),
+                children:[
+                  if(movementsSnapshot.connectionState==ConnectionState.waiting) const Padding(padding:EdgeInsets.all(12),child:CircularProgressIndicator()),
+                  if(movementsSnapshot.hasError) Padding(padding:const EdgeInsets.all(12),child:Text('تعذر تحميل الحركات: ${movementsSnapshot.error}')),
+                  if(movements.isEmpty && !movementsSnapshot.hasError) const Padding(padding:EdgeInsets.all(12),child:Text('لا توجد حركات لهذا المستودع.')),
+                  ...movements.map((movement){
+                    final kind=movement['movement_type'].toString();
+                    final incoming=['OPENING','PURCHASE','TRANSFER_IN','ADJUSTMENT'].contains(kind);
+                    final label=switch(kind){
+                      'OPENING'=>'رصيد افتتاحي','PURCHASE'=>'شراء','SALE'=>'بيع',
+                      'TRANSFER_IN'=>'تحويل وارد','TRANSFER_OUT'=>'تحويل صادر',
+                      'ADJUSTMENT'=>'تسوية مخزون',_=>kind,
+                    };
+                    return ListTile(
+                      dense:true,
+                      leading:Icon(incoming?Icons.south_west:Icons.north_east,color:incoming?Colors.green:Colors.deepOrange),
+                      title:Text('${movement['product_name']} • $label'),
+                      subtitle:Text('${movement['date']} • ${movement['notes']??''}'),
+                      trailing:Text('${incoming?'+':'-'}${money(movement['quantity'])}',style:const TextStyle(fontWeight:FontWeight.bold)),
+                    );
+                  }),
+                ],
+              ));
+            },
+          ),
           ...balances.map((p)=>Card(child:ListTile(
             leading:const CircleAvatar(child:Icon(Icons.inventory_2_outlined)),
             title:Text(p['name'].toString()),
