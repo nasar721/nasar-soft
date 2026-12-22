@@ -1,24 +1,29 @@
 
 import React, { useMemo } from 'react';
-import { JournalLine, Account, Summary, CompanySettings } from '../types.ts';
+import { JournalHeader, JournalLine, Account, Summary, CompanySettings } from '../types.ts';
 import { ChartPieIcon, TableCellsIcon, ArrowPathIcon, PrinterIcon } from '@heroicons/react/24/outline';
 
 interface ReportsProps {
   lines: JournalLine[];
+  headers: JournalHeader[];
   accounts: Account[];
   summary: Summary;
   companySettings: CompanySettings;
 }
 
-const Reports: React.FC<ReportsProps> = ({ lines, accounts, summary, companySettings }) => {
+const Reports: React.FC<ReportsProps> = ({ lines, headers, accounts, summary, companySettings }) => {
   const accountBalances = useMemo(() => {
     const balances = new Map<string, number>();
-    lines.forEach(l => {
-      const current = balances.get(l.accountId) || 0;
-      balances.set(l.accountId, current + (l.debit - l.credit));
+    const legacyOpeningHeaders = new Set(headers.filter(header => header.txType === 'INITIAL').map(header => header.id));
+    lines.forEach(line => {
+      // Older releases incorrectly credited opening stock to an expense account.
+      // Exclude those legacy contra entries from the income statement.
+      if (legacyOpeningHeaders.has(line.headerId) && line.accountId === 'acc_other_exp') return;
+      const current = balances.get(line.accountId) || 0;
+      balances.set(line.accountId, current + (line.debit - line.credit));
     });
     return balances;
-  }, [lines]);
+  }, [lines, headers]);
 
   const handleExportPDF = () => {
     window.print();
@@ -128,14 +133,14 @@ const Reports: React.FC<ReportsProps> = ({ lines, accounts, summary, companySett
           </div>
 
           <div className="pt-4 border-t border-white/10 print:border-slate-100 print:pt-2">
-            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-3 print:mb-1">حقوق الملكية المسجلة</p>
+            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-3 print:mb-1">حقوق الملكية والأرصدة الافتتاحية والأرباح المحتجزة</p>
             {summary.equity.length > 0 ? summary.equity.map((item, index) => (
               <div key={index} className="flex justify-between py-1.5 print:py-1">
                 <span className="text-xs text-slate-300 print:text-slate-600">{item.name}</span>
                 <span className="text-xs font-black tabular-nums">{item.balance.toLocaleString()}</span>
               </div>
             )) : (
-              <p className="text-xs text-slate-400 print:text-slate-500">لا توجد حسابات حقوق ملكية مسجلة في دليل الحسابات.</p>
+              <p className="text-xs text-slate-400 print:text-slate-500">لا توجد أرصدة حقوق ملكية أو أرباح محتجزة مسجلة.</p>
             )}
           </div>
 
