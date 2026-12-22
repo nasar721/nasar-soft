@@ -246,7 +246,7 @@ class AppDatabase {
   Future<void> createInvoice({
     required String type, required String partyName, String? partyId,
     required List<Map<String,dynamic>> items, required double paid,
-    double taxRate = 0, String paymentMethod = 'cash', String notes = '',
+    String warehouseId = 'warehouse_main', double taxRate = 0, String paymentMethod = 'cash', String notes = '',
   }) async {
     if (items.isEmpty) throw Exception('أضف صنفاً واحداً على الأقل');
     if (type != 'SALE' && type != 'SUPPLY') throw Exception('نوع الفاتورة غير مدعوم');
@@ -255,6 +255,8 @@ class AppDatabase {
     }
     final db = await database;
     await db.transaction((txn) async {
+      final warehouse = await txn.query('warehouses', where:'id = ? AND is_active = 1', whereArgs:[warehouseId], limit:1);
+      if (warehouse.isEmpty) throw Exception('المستودع المحدد غير موجود أو غير نشط');
       double subtotal = 0, discount = 0, tax = 0;
       final normalized = <Map<String,dynamic>>[];
       for (final item in items) {
@@ -323,13 +325,24 @@ class AppDatabase {
         for (final aggregate in stockByProduct.values) {
           final product = aggregate['product'] as Map<String,Object?>;
           final qty = aggregate['quantity'] as double;
-          if ((product['quantity'] as num).toDouble() < qty) {
-            throw Exception('الكمية الإجمالية المطلوبة من ${product['name']} غير متاحة في المخزون');
+          final stockRows = await txn.query('warehouse_stock',
+            where:'warehouse_id = ? AND product_id = ?', whereArgs:[warehouseId, product['id']], limit:1);
+          final warehouseQuantity = stockRows.isEmpty ? 0.0 : (stockRows.first['quantity'] as num).toDouble();
+          if (warehouseQuantity + 0.000001 < qty) {
+            throw Exception('الكمية المطلوبة من ${product['name']} غير متاحة في المستودع المحدد');
           }
           cogs += (product['cost'] as num).toDouble() * qty;
           await txn.update('products', {
             'quantity': (product['quantity'] as num).toDouble() - qty,
           }, where:'id = ?', whereArgs:[product['id']]);
+          await txn.update('warehouse_stock', {
+            'quantity':warehouseQuantity-qty, 'updated_at':DateTime.now().toIso8601String(),
+          }, where:'warehouse_id = ? AND product_id = ?', whereArgs:[warehouseId, product['id']]);
+          await txn.insert('stock_movements', {
+            'id':id(), 'product_id':product['id'], 'warehouse_id':warehouseId,
+            'movement_type':'SALE', 'quantity':qty, 'date':DateTime.now().toIso8601String(),
+            'reference_id':invoiceId, 'notes':'صرف فاتورة مبيعات $number',
+          });
         }
         if (cogs > 0) {
           line('acc_cost_sales',cogs,0,'تكلفة البضاعة المباعة');
@@ -349,6 +362,18 @@ class AppDatabase {
           final netCost = aggregate['net_cost'] as double;
           final avg = newQty == 0 ? oldCost : ((oldQty*oldCost)+netCost)/newQty;
           await txn.update('products', {'quantity':newQty,'cost':avg}, where:'id = ?', whereArgs:[product['id']]);
+          final stockRows = await txn.query('warehouse_stock',
+            where:'warehouse_id = ? AND product_id = ?', whereArgs:[warehouseId, product['id']], limit:1);
+          final warehouseQuantity = stockRows.isEmpty ? 0.0 : (stockRows.first['quantity'] as num).toDouble();
+          await txn.insert('warehouse_stock', {
+            'warehouse_id':warehouseId, 'product_id':product['id'],
+            'quantity':warehouseQuantity+qty, 'updated_at':DateTime.now().toIso8601String(),
+          }, conflictAlgorithm:ConflictAlgorithm.replace);
+          await txn.insert('stock_movements', {
+            'id':id(), 'product_id':product['id'], 'warehouse_id':warehouseId,
+            'movement_type':'PURCHASE', 'quantity':qty, 'date':DateTime.now().toIso8601String(),
+            'reference_id':invoiceId, 'notes':'إضافة من فاتورة مشتريات $number',
+          });
         }
       }
       await txn.insert('journal_headers', {'id':headerId,'date':DateTime.now().toIso8601String(),'description':'فاتورة ${type == 'SALE' ? 'مبيعات' : 'مشتريات'} $number','tx_type':type,'party_id':partyId,'invoice_id':invoiceId});
