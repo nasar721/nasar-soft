@@ -120,7 +120,7 @@ class AppDatabase {
     }
   }
 
-  Future<void> _createVoucherTables(DatabaseExecutor db) async {(DatabaseExecutor db) async {
+  Future<void> _createVoucherTables(DatabaseExecutor db) async {
     await db.execute('''CREATE TABLE IF NOT EXISTS vouchers(
       id TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE,
       type TEXT NOT NULL CHECK(type IN ('RECEIPT','PAYMENT')),
