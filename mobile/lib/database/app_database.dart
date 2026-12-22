@@ -56,7 +56,7 @@ class AppDatabase {
       product_id TEXT NOT NULL, name TEXT NOT NULL, quantity REAL NOT NULL,
       price REAL NOT NULL, tax_rate REAL NOT NULL DEFAULT 0,
       tax_amount REAL NOT NULL DEFAULT 0, discount REAL NOT NULL DEFAULT 0,
-      total REAL NOT NULL
+      unit_cost REAL, total REAL NOT NULL
     )''');
     await db.execute('''CREATE TABLE journal_headers(
       id TEXT PRIMARY KEY, date TEXT NOT NULL, description TEXT NOT NULL,
