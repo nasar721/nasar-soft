@@ -184,7 +184,13 @@ class AppDatabase {
         final base = qty * price;
         final lineTax = ((base - lineDiscount) * taxRate / 100);
         final lineTotal = base - lineDiscount + lineTax;
+        if (!base.isFinite || !lineTax.isFinite || !lineTotal.isFinite) {
+          throw Exception('قيمة الصنف أكبر من النطاق المسموح');
+        }
         subtotal += base; discount += lineDiscount; tax += lineTax;
+        if (!subtotal.isFinite || !discount.isFinite || !tax.isFinite) {
+          throw Exception('إجمالي الفاتورة أكبر من النطاق المسموح');
+        }
         normalized.add({'product':product,'qty':qty,'price':price,'discount':lineDiscount,'tax':lineTax,'total':lineTotal});
       }
       final total = subtotal - discount + tax;
@@ -224,6 +230,9 @@ class AppDatabase {
           for (final aggregate in stockByProduct.values) {
             final product = aggregate['product'] as Map<String,Object?>;
             final qty = aggregate['quantity'] as double;
+            if ((product['quantity'] as num).toDouble() < qty) {
+              throw Exception('الكمية الإجمالية المطلوبة من ${product['name']} غير متاحة في المخزون');
+            }
             cogs += (product['cost'] as num).toDouble() * qty;
             await txn.update('products', {
               'quantity': (product['quantity'] as num).toDouble() - qty,
