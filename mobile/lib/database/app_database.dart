@@ -203,6 +203,20 @@ class AppDatabase {
     return (await database).insert('warehouses',{'id':id(),'name':value,'location':location.trim(),'is_active':1,'created_at':DateTime.now().toIso8601String()});
   }
   Future<List<Map<String,Object?>>> warehouseBalances(String warehouseId) async => (await database).rawQuery('''SELECT p.id AS product_id,p.name,p.sku,p.cost,p.price,COALESCE(ws.quantity,0) AS quantity FROM products p LEFT JOIN warehouse_stock ws ON ws.product_id=p.id AND ws.warehouse_id=? ORDER BY p.name''',[warehouseId]);
+  Future<List<Map<String,Object?>>> stockMovementReport(String warehouseId,{int limit=100}) async {
+    final safeLimit=limit.clamp(1,500);
+    return (await database).rawQuery('''
+      SELECT sm.id,sm.movement_type,sm.quantity,sm.date,sm.reference_id,sm.notes,
+             p.name AS product_name,p.sku,w.name AS warehouse_name
+      FROM stock_movements sm
+      JOIN products p ON p.id=sm.product_id
+      JOIN warehouses w ON w.id=sm.warehouse_id
+      WHERE sm.warehouse_id=?
+      ORDER BY sm.date DESC,sm.id DESC
+      LIMIT ?
+    ''',[warehouseId,safeLimit]);
+  }
+
   Future<void> transferWarehouseStock({required String productId,required String fromWarehouseId,required String toWarehouseId,required double quantity,String notes=''}) async {
     if(fromWarehouseId==toWarehouseId || !quantity.isFinite || quantity<=0) throw Exception('تحقق من المستودعين والكمية');
     final db=await database; await db.transaction((txn) async {
