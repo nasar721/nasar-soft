@@ -121,10 +121,19 @@ class AppDatabase {
   Future<List<Map<String,Object?>>> rows(String table, {String? orderBy}) async =>
       (await database).query(table, orderBy: orderBy);
   Future<int> addProduct(Map<String,Object?> row) async {
+    final name = row['name'];
+    final quantity = (row['quantity'] as num?)?.toDouble() ?? 0;
+    final cost = (row['cost'] as num?)?.toDouble() ?? 0;
+    final price = (row['price'] as num?)?.toDouble() ?? 0;
+    final openingValue = quantity * cost;
+    if (name is! String || name.trim().isEmpty ||
+        !quantity.isFinite || !cost.isFinite || !price.isFinite ||
+        quantity < 0 || cost < 0 || price < 0 || !openingValue.isFinite) {
+      throw Exception('تحقق من اسم الصنف والكمية والتكلفة وسعر البيع');
+    }
     final db = await database;
     return db.transaction((txn) async {
       final result = await txn.insert('products', row);
-      final openingValue = ((row['quantity'] as num?)?.toDouble() ?? 0) * ((row['cost'] as num?)?.toDouble() ?? 0);
       if (openingValue > 0) {
         final header = 'h_open_${row['id']}';
         await txn.insert('journal_headers', {'id':header,'date':DateTime.now().toIso8601String(),'description':'رصيد مخزون افتتاحي: ${row['name']}','tx_type':'INITIAL'});
@@ -135,10 +144,17 @@ class AppDatabase {
     });
   }
   Future<int> addParty(Map<String,Object?> row) async {
+    final name = row['name'];
+    final type = row['type'];
+    final opening = (row['initial_balance'] as num?)?.toDouble() ?? 0;
+    if (name is! String || name.trim().isEmpty ||
+        (type != 'CUSTOMER' && type != 'SUPPLIER') ||
+        !opening.isFinite || opening < 0) {
+      throw Exception('تحقق من اسم الطرف ونوعه ورصيده الافتتاحي');
+    }
     final db = await database;
     return db.transaction((txn) async {
       final result = await txn.insert('parties', row);
-      final opening = (row['initial_balance'] as num?)?.toDouble() ?? 0;
       if (opening > 0) {
         final customer = row['type'] == 'CUSTOMER';
         final header = 'h_party_${row['id']}';
@@ -194,7 +210,9 @@ class AppDatabase {
         normalized.add({'product':product,'qty':qty,'price':price,'discount':lineDiscount,'tax':lineTax,'total':lineTotal});
       }
       final total = subtotal - discount + tax;
-      if (paid < 0 || paid > total) throw Exception('المبلغ المدفوع غير صحيح');
+      if (!total.isFinite || !paid.isFinite || paid < 0 || paid > total) {
+        throw Exception('المبلغ المدفوع أو إجمالي الفاتورة غير صحيح');
+      }
       final balance = total - paid;
       final invoiceId = id(), headerId = 'h_$invoiceId';
       final number = 'INV-${DateTime.now().millisecondsSinceEpoch}';
