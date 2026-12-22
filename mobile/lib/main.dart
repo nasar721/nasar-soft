@@ -343,7 +343,9 @@ class _HomePageState extends State<HomePage> {
       context: context,
       builder: (c) => StatefulBuilder(builder: (c, set) {
         final options = eligible[currency]!;
-        if (!options.any((box) => box['id'].toString() == fromId)) fromId = options.first['id'].toString();
+        if (!options.any((box) => box['id'].toString() == fromId)) {
+          fromId = options.first['id'].toString();
+        }
         if (!options.any((box) => box['id'].toString() == toId) || toId == fromId) {
           toId = options.firstWhere((box) => box['id'].toString() != fromId)['id'].toString();
         }
