@@ -220,16 +220,16 @@ const App: React.FC = () => {
           item.discount < 0 || !Number.isFinite(item.taxAmount) || item.taxAmount < 0)) {
       alert('بيانات الفاتورة أو إجمالياتها غير صحيحة؛ لم يتم حفظها.');
       return false;
-}
+    }
     if (!Number.isFinite(newInvoice.paidAmount) || newInvoice.paidAmount < 0 || newInvoice.paidAmount > newInvoice.total) {
       alert('المبلغ المدفوع يجب أن يكون بين صفر وإجمالي الفاتورة.');
       return false;
-}
+    }
     const missingProduct = newInvoice.items.find(item => !inventory.some(row => row.id === item.productId));
     if (missingProduct) {
       alert(`المنتج غير موجود في المخزون: ${missingProduct.name}`);
       return false;
-}
+    }
     if (newInvoice.type === 'SALE') {
       const insufficient = newInvoice.items.find(item => {
         const product = inventory.find(row => row.id === item.productId);
@@ -239,7 +239,7 @@ const App: React.FC = () => {
         const product = inventory.find(row => row.id === insufficient.productId);
         alert(product ? `الكمية المتاحة من ${product.name} هي ${product.quantity} فقط.` : 'يوجد منتج غير موجود في المخزون.');
       return false;
-}
+    }
     }
     newInvoice.balanceAmount = Math.max(0, newInvoice.total - newInvoice.paidAmount);
     const headerId = `h_inv_${newInvoice.id}`;
@@ -320,7 +320,7 @@ const App: React.FC = () => {
     if (journalError) {
       alert(journalError + ' لم تُحفظ الفاتورة ولم تتغير بيانات المخزون.');
       return false;
-}
+    }
     if (!parties.some(party => party.id === currentPartyId)) {
       setParties(prev => [...prev, {
         id: currentPartyId!, name: newInvoice.partyName,
