@@ -35,23 +35,23 @@ class _HomePageState extends State<HomePage> {
   int tab=0;
   final db=AppDatabase.instance;
   Map<String,dynamic> stats={};
-  List<Map<String,Object?>> products=[],parties=[],invoices=[],cashboxes=[],learningRules=[],accounts=[],integrityIssues=[];
+  List<Map<String,Object?>> products=[],parties=[],invoices=[],cashboxes=[],learningRules=[],accounts=[],integrityIssues=[],voucherRows=[];
   Map<String,dynamic> advanced={};
   Map<String,List<Map<String,Object?>>> cashboxHistory={};
   bool loading=true;
   @override void initState(){super.initState();refresh();}
   Future<void> refresh() async {
-    final s=await db.dashboard(), p=await db.rows('products',orderBy:'name'), a=await db.rows('parties',orderBy:'name'), i=await db.rows('invoices',orderBy:'date DESC'), boxes=await db.cashboxBalances(), rules=await db.learningRules(), ac=await db.accountsForCashbox(), report=await db.advancedReport(), issues=await db.journalIntegrityIssues();
+    final s=await db.dashboard(), p=await db.rows('products',orderBy:'name'), a=await db.rows('parties',orderBy:'name'), i=await db.rows('invoices',orderBy:'date DESC'), boxes=await db.cashboxBalances(), rules=await db.learningRules(), ac=await db.accountsForCashbox(), report=await db.advancedReport(), issues=await db.journalIntegrityIssues(), v=await db.vouchers();
     final history=<String,List<Map<String,Object?>>>{};
     for (final box in boxes) {
       final boxId=box['id'].toString();
       history[boxId]=await db.cashboxTransactions(boxId, limit: 15);
     }
-    if(!mounted)return; setState(() { stats=s; products=p; parties=a; invoices=i; cashboxes=boxes; learningRules=rules; accounts=ac; advanced=report; integrityIssues=issues; cashboxHistory=history; loading=false; });
+    if(!mounted)return; setState(() { stats=s; products=p; parties=a; invoices=i; cashboxes=boxes; learningRules=rules; accounts=ac; advanced=report; integrityIssues=issues; cashboxHistory=history; voucherRows=v; loading=false; });
   }
   @override
   Widget build(BuildContext context) {
-    final pages = [dashboard(), invoicePage(), productPage(), partyPage(), reportPage(), cashboxPage(), learningPage()];
+    final pages = [dashboard(), invoicePage(), productPage(), partyPage(), reportPage(), cashboxPage(), learningPage(), voucherPage()];
     return Scaffold(
       appBar: AppBar(
         title: const Text('ناصر سوفت', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -79,6 +79,7 @@ class _HomePageState extends State<HomePage> {
           NavigationDestination(icon: Icon(Icons.analytics_outlined), label: 'التقارير'),
           NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'الصناديق'),
           NavigationDestination(icon: Icon(Icons.psychology_outlined), label: 'التعلّم'),
+          NavigationDestination(icon: Icon(Icons.payments_outlined), label: 'السندات'),
         ],
       ),
     );
@@ -107,6 +108,24 @@ class _HomePageState extends State<HomePage> {
               trailing: Text(money(i['total']), style: const TextStyle(fontWeight: FontWeight.bold)),
             ),
           )).toList(),
+  );
+
+  Widget voucherPage() => RefreshIndicator(
+    onRefresh: refresh,
+    child: ListView(padding: const EdgeInsets.all(12), children: [
+      const Text('سندات القبض والصرف', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+      const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('كل سند يُسجل بقيد محاسبي مزدوج ويرتبط بحركة الصندوق، ويمكن ربطه بفاتورة لتحديث المتبقي تلقائيًا.', style: TextStyle(color: Colors.black54))),
+      if (voucherRows.isEmpty) const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('لا توجد سندات مسجلة بعد.'))),
+      for (final v in voucherRows)
+        Card(child: ListTile(
+          leading: CircleAvatar(backgroundColor: v['type'] == 'RECEIPT' ? Colors.teal.shade50 : Colors.orange.shade50,
+            child: Icon(v['type'] == 'RECEIPT' ? Icons.call_received : Icons.call_made,
+              color: v['type'] == 'RECEIPT' ? Colors.teal : Colors.deepOrange)),
+          title: Text('\${v['number']} • \${v['party_name']}'),
+          subtitle: Text('\${v['type'] == 'RECEIPT' ? 'سند قبض' : 'سند صرف'} • \${v['cashbox_name'] ?? ''} • \${v['date']}'),
+          trailing: Text(money(v['amount']), style: const TextStyle(fontWeight: FontWeight.bold)),
+        )),
+    ]),
   );
 
   Widget productPage() => ListView(
@@ -288,6 +307,64 @@ class _HomePageState extends State<HomePage> {
         )),
     ]),
   );
+
+  Future<void> createVoucher() async {
+    if (cashboxes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('أنشئ صندوقًا أولاً لتسجيل السند.')));
+      return;
+    }
+    String type = 'RECEIPT', boxId = cashboxes.first['id'].toString();
+    String partyId = '', invoiceId = '', method = 'cash';
+    final amount = TextEditingController(), reference = TextEditingController(), notes = TextEditingController();
+    final ok = await showDialog<bool>(context: context, builder: (c) => StatefulBuilder(builder: (c, set) {
+      final eligibleParties = parties.where((p) => p['type'] == (type == 'RECEIPT' ? 'CUSTOMER' : 'SUPPLIER')).toList();
+      final eligibleInvoices = invoices.where((i) => i['type'] == (type == 'RECEIPT' ? 'SALE' : 'SUPPLY') &&
+        (i['balance_amount'] as num).toDouble() > 0.01 &&
+        (partyId.isEmpty || i['party_id'] == partyId)).toList();
+      if (partyId.isNotEmpty && !eligibleParties.any((p) => p['id'].toString() == partyId)) partyId = '';
+      if (invoiceId.isNotEmpty && !eligibleInvoices.any((i) => i['id'].toString() == invoiceId)) invoiceId = '';
+      return AlertDialog(
+        title: Text(type == 'RECEIPT' ? 'إنشاء سند قبض' : 'إنشاء سند صرف'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<String>(initialValue: type, decoration: const InputDecoration(labelText: 'نوع السند'),
+            items: const [DropdownMenuItem(value: 'RECEIPT', child: Text('قبض من عميل')), DropdownMenuItem(value: 'PAYMENT', child: Text('صرف لمورد'))],
+            onChanged: (v) => set(() { type = v ?? 'RECEIPT'; partyId = ''; invoiceId = ''; })),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(initialValue: boxId, isExpanded: true, decoration: const InputDecoration(labelText: 'الصندوق'),
+            items: cashboxes.map((b) => DropdownMenuItem(value: b['id'].toString(), child: Text('\${b['name']} • \${b['currency_code']}'))).toList(),
+            onChanged: (v) => set(() => boxId = v ?? boxId)),
+          DropdownButtonFormField<String>(initialValue: partyId.isEmpty ? null : partyId, isExpanded: true, decoration: const InputDecoration(labelText: 'العميل / المورد (اختياري عند ربط فاتورة)'),
+            items: eligibleParties.map((p) => DropdownMenuItem(value: p['id'].toString(), child: Text(p['name'].toString()))).toList(),
+            onChanged: (v) => set(() { partyId = v ?? ''; invoiceId = ''; })),
+          DropdownButtonFormField<String>(initialValue: invoiceId.isEmpty ? null : invoiceId, isExpanded: true, decoration: const InputDecoration(labelText: 'الفاتورة المرتبطة (اختياري)'),
+            items: eligibleInvoices.map((i) => DropdownMenuItem(value: i['id'].toString(), child: Text('\${i['number']} • متبقي \${money(i['balance_amount'])}'))).toList(),
+            onChanged: (v) => set(() => invoiceId = v ?? '')),
+          field(amount, 'المبلغ', number: true),
+          DropdownButtonFormField<String>(initialValue: method, decoration: const InputDecoration(labelText: 'طريقة الدفع'),
+            items: const [DropdownMenuItem(value: 'cash', child: Text('نقدًا')), DropdownMenuItem(value: 'bank', child: Text('تحويل بنكي')), DropdownMenuItem(value: 'other', child: Text('أخرى'))],
+            onChanged: (v) => set(() => method = v ?? 'cash')),
+          field(reference, 'رقم مرجع / حوالة'), field(notes, 'ملاحظات'),
+        ])),
+        actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حفظ السند'))],
+      );
+    }));
+    if (ok == true) {
+      try {
+        final linkedInvoice = invoiceId.isEmpty ? null : invoices.firstWhere((i) => i['id'].toString() == invoiceId);
+        final selectedParty = partyId.isEmpty ? null : parties.firstWhere((p) => p['id'].toString() == partyId);
+        await db.recordPartyVoucher(type: type,
+          partyName: selectedParty?['name']?.toString() ?? linkedInvoice?['party_name']?.toString() ?? '',
+          partyId: partyId.isEmpty ? null : partyId, invoiceId: invoiceId.isEmpty ? null : invoiceId,
+          cashboxId: boxId, amount: double.tryParse(amount.text) ?? 0,
+          paymentMethod: method, reference: reference.text, notes: notes.text);
+        await refresh();
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ السند وتحديث القيد ورصيد الفاتورة إن كانت مرتبطة.')));
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    }
+  }
 
   Future<void> createCashbox() async {
     final name = TextEditingController(), opening = TextEditingController(text: '0');
