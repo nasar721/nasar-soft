@@ -61,9 +61,13 @@ jobs:
       - name: Launch app and capture real screen
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 36
+          target: google_apis
           arch: x86_64
           profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          emulator-boot-timeout: 900
           script: |
             adb install -r mobile/build/app/outputs/flutter-apk/app-release.apk
             adb shell monkey -p com.nassersoft.nasser_soft 1
