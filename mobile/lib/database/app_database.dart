@@ -10,7 +10,7 @@ class AppDatabase {
     final root = await getDatabasesPath();
     _db = await openDatabase(
       p.join(root, 'nasser_soft.db'),
-      version: 4,
+      version: 5,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
         await db.execute('PRAGMA journal_mode = WAL');
@@ -19,7 +19,7 @@ class AppDatabase {
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) await _createAdvancedTables(db);
         if (oldVersion < 3) await db.execute("ALTER TABLE journal_lines ADD COLUMN currency_code TEXT NOT NULL DEFAULT 'YER'");
-        if (oldVersion < 4) await _createVoucherTables(db);
+        if (oldVersion < 4) await _createVoucherTables(db);\n        if (oldVersion < 5) await db.execute('ALTER TABLE invoice_items ADD COLUMN unit_cost REAL');
       },
     );
     return _db!;
@@ -310,7 +310,7 @@ class AppDatabase {
       for (final l in journal) { await txn.insert('journal_lines',l); }
       for (var i=0;i<normalized.length;i++) {
         final n=normalized[i];
-        await txn.insert('invoice_items', {'id':'${invoiceId}_$i','invoice_id':invoiceId,'product_id':(n['product'] as Map)['id'],'name':(n['product'] as Map)['name'],'quantity':n['qty'],'price':n['price'],'tax_rate':taxRate,'tax_amount':n['tax'],'discount':n['discount'],'total':n['total']});
+        await txn.insert('invoice_items', {'id':'${invoiceId}_$i','invoice_id':invoiceId,'product_id':(n['product'] as Map)['id'],'name':(n['product'] as Map)['name'],'quantity':n['qty'],'price':n['price'],'tax_rate':taxRate,'tax_amount':n['tax'],'discount':n['discount'],'unit_cost':type == 'SALE' ? (n['product'] as Map)['cost'] : null,'total':n['total']});
       }
     });
   }
@@ -573,8 +573,7 @@ class AppDatabase {
       (await database).rawQuery('''SELECT l.*, a.name AS account_name FROM learning_rules l
         LEFT JOIN accounts a ON a.id=l.account_id ORDER BY l.use_count DESC, l.updated_at DESC''');
 
-  /// تحليل هامش الربح محلياً اعتماداً على مبيعات الأصناف وتكلفتها الحالية.
-  /// التكلفة تاريخية غير محفوظة في سطور الفواتير القديمة، لذا تُعرض النتائج كتقديرات.
+  /// تحليل الربحية بتكلفة الوحدة المحفوظة وقت البيع، مع تمييز السجلات القديمة.
   Future<List<Map<String,Object?>>> profitMarginAnalysis({int limit = 8}) async {
     final db = await database;
     final rows = await db.rawQuery('''
@@ -583,7 +582,9 @@ class AppDatabase {
         SUM(ii.total) AS net_sales,
         CASE WHEN SUM(ii.quantity) > 0
           THEN SUM(ii.total) / SUM(ii.quantity) ELSE 0 END AS average_sale_price,
-        COALESCE(MAX(p.cost), 0) AS current_unit_cost
+        SUM(ii.quantity * COALESCE(ii.unit_cost, p.cost, 0)) AS estimated_cost,
+        SUM(CASE WHEN ii.unit_cost IS NULL THEN ii.quantity ELSE 0 END) AS legacy_quantity,
+        SUM(ii.quantity) AS total_quantity
       FROM invoice_items ii
       INNER JOIN invoices i ON i.id = ii.invoice_id
       LEFT JOIN products p ON p.id = ii.product_id
@@ -597,51 +598,38 @@ class AppDatabase {
       final quantity = (row['sold_quantity'] as num?)?.toDouble() ?? 0;
       final sales = (row['net_sales'] as num?)?.toDouble() ?? 0;
       final averagePrice = (row['average_sale_price'] as num?)?.toDouble() ?? 0;
-      final unitCost = (row['current_unit_cost'] as num?)?.toDouble() ?? 0;
-      final estimatedCost = quantity * unitCost;
+      final estimatedCost = (row['estimated_cost'] as num?)?.toDouble() ?? 0;
+      final legacyQuantity = (row['legacy_quantity'] as num?)?.toDouble() ?? 0;
       final grossProfit = sales - estimatedCost;
       final margin = sales > 0 ? (grossProfit / sales) * 100 : 0.0;
-      final targetPrice = unitCost > 0 ? unitCost / 0.70 : null;
-      final recommendation = unitCost <= 0
-          ? 'أدخل تكلفة الصنف أولاً لتحسين دقة التحليل.'
+      final averageCost = quantity > 0 ? estimatedCost / quantity : 0.0;
+      final targetPrice = averageCost > 0 ? averageCost / 0.70 : null;
+      final recommendation = averageCost <= 0
+          ? 'أدخل تكلفة الصنف لتوليد توصية سعرية موثوقة.'
           : margin < 10
-              ? 'هامش منخفض: راجع التكلفة والخصومات، وفكّر في رفع السعر تدريجياً.'
+              ? 'هامش منخفض: راجع تكلفة الشراء والخصومات قبل تعديل السعر.'
               : margin < 25
-                  ? 'هامش متوسط: اختبر زيادة محدودة مع مراقبة حجم المبيعات.'
-                  : 'هامش جيد: حافظ على السعر وراقب استقرار الطلب.';
+                  ? 'هامش متوسط: اختبر زيادة تدريجية وراقب تغير حجم المبيعات.'
+                  : 'هامش جيد: حافظ على السعر وراقب ثبات الطلب.';
       result.add({
         'product_id': row['product_id'],
         'name': row['name'],
         'sold_quantity': quantity,
         'net_sales': sales,
         'average_sale_price': averagePrice,
-        'current_unit_cost': unitCost,
+        'average_unit_cost': averageCost,
         'estimated_cost': estimatedCost,
         'gross_profit': grossProfit,
         'margin_percent': margin,
         'suggested_price': targetPrice,
+        'is_historical_cost': legacyQuantity <= 0.000001,
+        'legacy_quantity': legacyQuantity,
         'recommendation': recommendation,
       });
     }
     result.sort((a,b) => ((b['gross_profit'] as num).toDouble())
         .compareTo((a['gross_profit'] as num).toDouble()));
     return result.take(limit).toList();
-  }
-
-  Future<Map<String,dynamic>> advancedReport() async {
-    final db = await database;
-    final monthly = await db.rawQuery('''SELECT substr(date,1,7) AS month,
-      SUM(CASE WHEN type='SALE' THEN total ELSE 0 END) AS sales,
-      SUM(CASE WHEN type='SUPPLY' THEN total ELSE 0 END) AS purchases,
-      COUNT(*) AS invoice_count FROM invoices GROUP BY substr(date,1,7) ORDER BY month DESC LIMIT 12''');
-    final movements = await db.rawQuery('''SELECT t.currency_code,
-      SUM(CASE WHEN t.direction='IN' THEN t.amount ELSE 0 END) AS cash_in,
-      SUM(CASE WHEN t.direction='OUT' THEN t.amount ELSE 0 END) AS cash_out
-      FROM cashbox_transactions t
-      LEFT JOIN journal_headers h ON h.id=t.journal_header_id
-      WHERE COALESCE(h.tx_type,'') <> 'TRANSFER'
-      GROUP BY t.currency_code ORDER BY t.currency_code''');
-    return {'monthly':monthly,'cash_movements':movements};
   }
 
   Future<List<Map<String,Object?>>> journalIntegrityIssues() async {
@@ -662,7 +650,7 @@ class AppDatabase {
   Future<Map<String,dynamic>> exportAll() async {
     final db = await database;
     return db.transaction((txn) async {
-      final result = <String,dynamic>{'format':'nasser-soft-sqlite-backup','version':3,'createdAt':DateTime.now().toIso8601String()};
+      final result = <String,dynamic>{'format':'nasser-soft-sqlite-backup','version':4,'createdAt':DateTime.now().toIso8601String()};
       for (final table in ['accounts','parties','products','employees','invoices','invoice_items','journal_headers','journal_lines','settings','currencies','cashboxes','cashbox_transactions','learning_rules','vouchers']) {
         result[table] = await txn.query(table);
       }
@@ -671,7 +659,7 @@ class AppDatabase {
   }
 
   Future<void> importAll(Map<String,dynamic> data) async {
-    if (data['format'] != 'nasser-soft-sqlite-backup' || (data['version'] != 1 && data['version'] != 2 && data['version'] != 3)) throw Exception('ملف النسخة الاحتياطية غير مدعوم');
+    if (data['format'] != 'nasser-soft-sqlite-backup' || (data['version'] != 1 && data['version'] != 2 && data['version'] != 3 && data['version'] != 4)) throw Exception('ملف النسخة الاحتياطية غير مدعوم');
     final db = await database;
     final tables = ['journal_lines','journal_headers','invoice_items','invoices','employees','products','parties','vouchers','cashbox_transactions','cashboxes','accounts','currencies','settings','learning_rules'];
     await db.transaction((txn) async {
