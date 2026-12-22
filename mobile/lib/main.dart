@@ -115,6 +115,7 @@ class _HomePageState extends State<HomePage> {
     child: ListView(padding: const EdgeInsets.all(12), children: [
       const Text('سندات القبض والصرف', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
       const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('كل سند يُسجل بقيد محاسبي مزدوج ويرتبط بحركة الصندوق، ويمكن ربطه بفاتورة لتحديث المتبقي تلقائيًا.', style: TextStyle(color: Colors.black54))),
+      Align(alignment: AlignmentDirectional.centerStart, child: OutlinedButton.icon(onPressed: createJournalEntry, icon: const Icon(Icons.menu_book), label: const Text('قيد يومية جديد'))),
       if (voucherRows.isEmpty) const Padding(padding: EdgeInsets.all(32), child: Center(child: Text('لا توجد سندات مسجلة بعد.'))),
       for (final v in voucherRows)
         Card(child: ListTile(
@@ -307,6 +308,44 @@ class _HomePageState extends State<HomePage> {
         )),
     ]),
   );
+
+  Future<void> createJournalEntry() async {
+    final journalAccounts = await db.rows('accounts', orderBy: 'name');
+    final currencies = await db.rows('currencies', orderBy: 'code');
+    if (journalAccounts.length < 2 || currencies.isEmpty) return;
+    String debit = journalAccounts.first['id'].toString();
+    String credit = journalAccounts.firstWhere((a) => a['id'].toString() != debit)['id'].toString();
+    String currency = currencies.first['code'].toString();
+    final description = TextEditingController(), amount = TextEditingController();
+    final ok = await showDialog<bool>(context: context, builder: (c) => StatefulBuilder(builder: (c, set) => AlertDialog(
+      title: const Text('قيد يومية يدوي'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        field(description, 'بيان العملية'),
+        DropdownButtonFormField<String>(initialValue: debit, isExpanded: true, decoration: const InputDecoration(labelText: 'الحساب المدين'),
+          items: journalAccounts.map((a) => DropdownMenuItem(value: a['id'].toString(), child: Text(a['name'].toString()))).toList(),
+          onChanged: (v) => set(() { debit = v ?? debit; if (debit == credit) credit = journalAccounts.firstWhere((a) => a['id'].toString() != debit)['id'].toString(); })),
+        DropdownButtonFormField<String>(initialValue: credit, isExpanded: true, decoration: const InputDecoration(labelText: 'الحساب الدائن'),
+          items: journalAccounts.where((a) => a['id'].toString() != debit).map((a) => DropdownMenuItem(value: a['id'].toString(), child: Text(a['name'].toString()))).toList(),
+          onChanged: (v) => set(() => credit = v ?? credit)),
+        field(amount, 'المبلغ', number: true),
+        DropdownButtonFormField<String>(initialValue: currency, decoration: const InputDecoration(labelText: 'العملة'),
+          items: currencies.map((x) => DropdownMenuItem(value: x['code'].toString(), child: Text('\${x['name']} (\${x['code']})'))).toList(),
+          onChanged: (v) => set(() => currency = v ?? currency)),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حفظ القيد'))],
+    )));
+    if (ok == true) {
+      try {
+        await db.recordJournalEntry(description: description.text, debitAccountId: debit,
+          creditAccountId: credit, amount: double.tryParse(amount.text) ?? 0, currencyCode: currency);
+        await refresh();
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ قيد اليومية المتوازن.')));
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    }
+  }
 
   Future<void> createVoucher() async {
     if (cashboxes.isEmpty) {
