@@ -149,10 +149,16 @@ class _HomePageState extends State<HomePage> {
           'مستحقات العملاء': stats['receivable'],
           'مستحقات الموردين': stats['payable'],
           'عدد الفواتير': stats['invoices'],
-          'إجمالي الإيداعات في الصناديق': advanced['cash_in'],
-          'إجمالي المصروف من الصناديق': advanced['cash_out'],
         }.entries)
           Card(child: ListTile(title: Text(entry.key), trailing: Text(entry.value is num ? money(entry.value) : '${entry.value ?? 0}', style: const TextStyle(fontWeight: FontWeight.bold)))),
+        const SizedBox(height: 16),
+        const Text('حركات الصناديق حسب العملة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        for (final movement in (advanced['cash_movements'] as List? ?? const []))
+          Card(child: ListTile(
+            title: Text('${movement['currency_code']}'),
+            subtitle: Text('إيداعات: ${money(movement['cash_in'])}'),
+            trailing: Text('صرف: ${money(movement['cash_out'])}', style: const TextStyle(fontWeight: FontWeight.bold)),
+          )),
         const SizedBox(height: 16),
         const Text('ملخص شهري — آخر 12 شهرًا', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
         if (monthly.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد بيانات شهرية كافية بعد.')),
