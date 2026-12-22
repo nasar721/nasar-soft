@@ -55,3 +55,22 @@ jobs:
           path: mobile/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Launch app and capture real screen
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            adb install -r mobile/build/app/outputs/flutter-apk/app-release.apk
+            adb shell monkey -p com.nassersoft.nasser_soft 1
+            sleep 15
+            mkdir -p screenshots
+            adb exec-out screencap -p > screenshots/nasser-soft-home.png
+      - name: Upload real app screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: nasser-soft-real-screenshots
+          path: screenshots/*.png
+          if-no-files-found: error
+          retention-days: 14
