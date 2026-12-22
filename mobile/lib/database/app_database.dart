@@ -10,7 +10,7 @@ class AppDatabase {
     final root = await getDatabasesPath();
     _db = await openDatabase(
       p.join(root, 'nasser_soft.db'),
-      version: 2,
+      version: 3,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
         await db.execute('PRAGMA journal_mode = WAL');
@@ -18,6 +18,7 @@ class AppDatabase {
       onCreate: _create,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) await _createAdvancedTables(db);
+        if (oldVersion < 3) await db.execute("ALTER TABLE journal_lines ADD COLUMN currency_code TEXT NOT NULL DEFAULT 'YER'");
       },
     );
     return _db!;
@@ -231,8 +232,8 @@ class AppDatabase {
 
   Future<Map<String,dynamic>> dashboard() async {
     final db = await database;
-    final income = await db.rawQuery("SELECT COALESCE(SUM(credit-debit),0) v FROM journal_lines WHERE account_id='acc_sales'");
-    final expenses = await db.rawQuery("SELECT COALESCE(SUM(debit-credit),0) v FROM journal_lines WHERE account_id IN ('acc_cost_sales','acc_other_exp','acc_purchases')");
+    final income = await db.rawQuery("SELECT COALESCE(SUM(credit-debit),0) v FROM journal_lines WHERE account_id='acc_sales' AND currency_code='YER'");
+    final expenses = await db.rawQuery("SELECT COALESCE(SUM(debit-credit),0) v FROM journal_lines WHERE account_id IN ('acc_cost_sales','acc_other_exp','acc_purchases') AND currency_code='YER'");
     final stock = await db.rawQuery('SELECT COALESCE(SUM(quantity*cost),0) v FROM products');
     final receivable = await db.rawQuery("SELECT COALESCE((SELECT SUM(balance_amount) FROM invoices WHERE type='SALE'),0) + COALESCE((SELECT SUM(initial_balance) FROM parties WHERE type='CUSTOMER'),0) v");
     final payable = await db.rawQuery("SELECT COALESCE((SELECT SUM(balance_amount) FROM invoices WHERE type='SUPPLY'),0) + COALESCE((SELECT SUM(initial_balance) FROM parties WHERE type='SUPPLIER'),0) v");
@@ -252,8 +253,8 @@ class AppDatabase {
       if (openingBalance > 0) {
         final headerId = 'h_open_box_$boxId';
         await txn.insert('journal_headers', {'id':headerId,'date':DateTime.now().toIso8601String(),'description':'رصيد افتتاحي لصندوق ${name.trim()}','tx_type':'INITIAL'});
-        await txn.insert('journal_lines', {'id':'${headerId}_1','header_id':headerId,'account_id':accountId,'debit':openingBalance,'credit':0,'note':'رصيد الصندوق الافتتاحي'});
-        await txn.insert('journal_lines', {'id':'${headerId}_2','header_id':headerId,'account_id':'acc_equity','debit':0,'credit':openingBalance,'note':'مقابل الرصيد الافتتاحي'});
+        await txn.insert('journal_lines', {'id':'${headerId}_1','header_id':headerId,'account_id':accountId,'debit':openingBalance,'credit':0,'note':'رصيد الصندوق الافتتاحي','currency_code':currencyCode});
+        await txn.insert('journal_lines', {'id':'${headerId}_2','header_id':headerId,'account_id':'acc_equity','debit':0,'credit':openingBalance,'note':'مقابل الرصيد الافتتاحي','currency_code':currencyCode});
       }
       return 1;
     });
@@ -262,7 +263,7 @@ class AppDatabase {
   Future<List<Map<String,Object?>>> cashboxBalances() async {
     final db = await database;
     return db.rawQuery('''SELECT c.*, COALESCE(SUM(j.debit-j.credit),0) AS balance
-      FROM cashboxes c LEFT JOIN journal_lines j ON j.account_id=c.account_id
+      FROM cashboxes c LEFT JOIN journal_lines j ON j.account_id=c.account_id AND j.currency_code=c.currency_code
       WHERE c.is_active=1 GROUP BY c.id ORDER BY c.created_at''');
   }
 
@@ -284,11 +285,11 @@ class AppDatabase {
       final cashAccount = boxes.first['account_id'] as String;
       await txn.insert('journal_headers', {'id':headerId,'date':now,'description':description.trim().isEmpty?'حركة صندوق':description.trim(),'tx_type':direction == 'IN'?'CASH_IN':'CASH_OUT'});
       if (direction == 'IN') {
-        await txn.insert('journal_lines', {'id':'${headerId}_1','header_id':headerId,'account_id':cashAccount,'debit':amount,'credit':0,'note':'إيداع في الصندوق'});
-        await txn.insert('journal_lines', {'id':'${headerId}_2','header_id':headerId,'account_id':contraAccountId,'debit':0,'credit':amount,'note':'الحساب المقابل'});
+        await txn.insert('journal_lines', {'id':'${headerId}_1','header_id':headerId,'account_id':cashAccount,'debit':amount,'credit':0,'note':'إيداع في الصندوق','currency_code':boxes.first['currency_code']});
+        await txn.insert('journal_lines', {'id':'${headerId}_2','header_id':headerId,'account_id':contraAccountId,'debit':0,'credit':amount,'note':'الحساب المقابل','currency_code':boxes.first['currency_code']});
       } else {
-        await txn.insert('journal_lines', {'id':'${headerId}_1','header_id':headerId,'account_id':contraAccountId,'debit':amount,'credit':0,'note':'الحساب المقابل'});
-        await txn.insert('journal_lines', {'id':'${headerId}_2','header_id':headerId,'account_id':cashAccount,'debit':0,'credit':amount,'note':'صرف من الصندوق'});
+        await txn.insert('journal_lines', {'id':'${headerId}_1','header_id':headerId,'account_id':contraAccountId,'debit':amount,'credit':0,'note':'الحساب المقابل','currency_code':boxes.first['currency_code']});
+        await txn.insert('journal_lines', {'id':'${headerId}_2','header_id':headerId,'account_id':cashAccount,'debit':0,'credit':amount,'note':'صرف من الصندوق','currency_code':boxes.first['currency_code']});
       }
       await txn.insert('cashbox_transactions', {'id':id(),'cashbox_id':cashboxId,'direction':direction,'amount':amount,'currency_code':boxes.first['currency_code'],'date':now,'description':description.trim(),'account_id':contraAccountId,'journal_header_id':headerId});
       final keyword = description.trim().toLowerCase();
