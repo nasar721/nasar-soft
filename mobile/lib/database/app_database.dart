@@ -340,7 +340,7 @@ class AppDatabase {
   Future<void> importAll(Map<String,dynamic> data) async {
     if (data['format'] != 'nasser-soft-sqlite-backup' || (data['version'] != 1 && data['version'] != 2)) throw Exception('ملف النسخة الاحتياطية غير مدعوم');
     final db = await database;
-    final tables = ['journal_lines','journal_headers','invoice_items','invoices','employees','products','parties','accounts','currencies','settings','cashboxes','cashbox_transactions','learning_rules'];
+    final tables = ['journal_lines','journal_headers','invoice_items','invoices','employees','products','parties','cashbox_transactions','cashboxes','accounts','currencies','settings','learning_rules'];
     await db.transaction((txn) async {
       for (final table in tables) { await txn.delete(table); }
       for (final table in tables.reversed) {
@@ -349,6 +349,7 @@ class AppDatabase {
           for (final row in list) { await txn.insert(table, Map<String,Object?>.from(row as Map)); }
         }
       }
+      await _createAdvancedTables(txn);
     });
   }
 
