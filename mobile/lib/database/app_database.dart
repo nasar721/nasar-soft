@@ -604,7 +604,7 @@ class AppDatabase {
     final rows = await db.rawQuery('''
       SELECT ii.product_id, ii.name,
         SUM(ii.quantity) AS sold_quantity,
-        SUM(ii.total) AS net_sales,
+        SUM(ii.total - COALESCE(ii.tax_amount, 0)) AS net_sales,
         CASE WHEN SUM(ii.quantity) > 0
           THEN SUM(ii.total) / SUM(ii.quantity) ELSE 0 END AS average_sale_price,
         SUM(ii.quantity * COALESCE(ii.unit_cost, p.cost, 0)) AS estimated_cost,
