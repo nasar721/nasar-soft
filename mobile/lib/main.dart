@@ -35,23 +35,24 @@ class _HomePageState extends State<HomePage> {
   int tab=0;
   final db=AppDatabase.instance;
   Map<String,dynamic> stats={};
-  List<Map<String,Object?>> products=[],parties=[],invoices=[],cashboxes=[],learningRules=[],accounts=[],integrityIssues=[],voucherRows=[],profitAnalysis=[];
+  List<Map<String,Object?>> products=[],parties=[],invoices=[],cashboxes=[],learningRules=[],accounts=[],integrityIssues=[],voucherRows=[],profitAnalysis=[],warehouses=[];
+  String selectedWarehouseId='warehouse_main';
   Map<String,dynamic> advanced={};
   Map<String,List<Map<String,Object?>>> cashboxHistory={};
   bool loading=true;
   @override void initState(){super.initState();refresh();}
   Future<void> refresh() async {
-    final s=await db.dashboard(), p=await db.rows('products',orderBy:'name'), a=await db.rows('parties',orderBy:'name'), i=await db.rows('invoices',orderBy:'date DESC'), boxes=await db.cashboxBalances(), rules=await db.learningRules(), ac=await db.accountsForCashbox(), report=await db.advancedReport(), margins=await db.profitMarginAnalysis(), issues=await db.journalIntegrityIssues(), v=await db.vouchers();
+    final s=await db.dashboard(), p=await db.rows('products',orderBy:'name'), a=await db.rows('parties',orderBy:'name'), i=await db.rows('invoices',orderBy:'date DESC'), boxes=await db.cashboxBalances(), rules=await db.learningRules(), ac=await db.accountsForCashbox(), report=await db.advancedReport(), margins=await db.profitMarginAnalysis(), issues=await db.journalIntegrityIssues(), v=await db.vouchers(), wh=await db.rows('warehouses',orderBy:'name');
     final history=<String,List<Map<String,Object?>>>{};
     for (final box in boxes) {
       final boxId=box['id'].toString();
       history[boxId]=await db.cashboxTransactions(boxId, limit: 15);
     }
-    if(!mounted)return; setState(() { stats=s; products=p; parties=a; invoices=i; cashboxes=boxes; learningRules=rules; accounts=ac; advanced=report; profitAnalysis=margins; integrityIssues=issues; cashboxHistory=history; voucherRows=v; loading=false; });
+    if(!mounted)return; setState(() { stats=s; products=p; parties=a; invoices=i; cashboxes=boxes; learningRules=rules; accounts=ac; advanced=report; profitAnalysis=margins; integrityIssues=issues; cashboxHistory=history; voucherRows=v; warehouses=wh; if(!wh.any((w)=>w['id'].toString()==selectedWarehouseId && w['is_active']==1)){selectedWarehouseId=wh.firstWhere((w)=>w['is_active']==1,orElse:()=>{'id':'warehouse_main'})['id'].toString();} loading=false; });
   }
   @override
   Widget build(BuildContext context) {
-    final pages = [dashboard(), invoicePage(), productPage(), partyPage(), reportPage(), cashboxPage(), learningPage(), voucherPage()];
+    final pages = [dashboard(), invoicePage(), productPage(), partyPage(), reportPage(), cashboxPage(), learningPage(), voucherPage(), warehousePage()];
     return Scaffold(
       appBar: AppBar(
         title: const Text('ناصر سوفت', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -67,7 +68,9 @@ class _HomePageState extends State<HomePage> {
                   ? FloatingActionButton.extended(onPressed: editParty, icon: const Icon(Icons.add), label: const Text('طرف جديد'))
                   : tab == 5
                       ? FloatingActionButton.extended(onPressed: createCashbox, icon: const Icon(Icons.add), label: const Text('صندوق جديد'))
-                      : null,
+                      : tab == 8
+                          ? FloatingActionButton.extended(onPressed: createWarehouse, icon: const Icon(Icons.add), label: const Text('مستودع جديد'))
+                          : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
         onDestinationSelected: (v) => setState(() => tab = v),
@@ -80,6 +83,7 @@ class _HomePageState extends State<HomePage> {
           NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'الصناديق'),
           NavigationDestination(icon: Icon(Icons.psychology_outlined), label: 'التعلّم'),
           NavigationDestination(icon: Icon(Icons.payments_outlined), label: 'السندات'),
+          NavigationDestination(icon: Icon(Icons.warehouse_outlined), label: 'المستودعات'),
         ],
       ),
     );
@@ -700,6 +704,77 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Widget warehousePage() => FutureBuilder<List<Map<String,Object?>>>(
+    future: db.warehouseBalances(selectedWarehouseId),
+    builder: (context, snapshot) {
+      final balances = snapshot.data ?? <Map<String,Object?>>[];
+      final active = warehouses.where((w)=>w['is_active']==1).toList();
+      return ListView(padding: const EdgeInsets.all(16), children: [
+        Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('إدارة المستودعات', style: TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
+          const SizedBox(height:10),
+          DropdownButtonFormField<String>(
+            value: active.any((w)=>w['id'].toString()==selectedWarehouseId) ? selectedWarehouseId : null,
+            decoration: const InputDecoration(labelText:'المستودع المحدد'),
+            items: active.map((w)=>DropdownMenuItem(value:w['id'].toString(),child:Text(w['name'].toString()))).toList(),
+            onChanged:(v)=>setState(()=>selectedWarehouseId=v??selectedWarehouseId),
+          ),
+          const SizedBox(height:8),
+          Align(alignment:Alignment.centerLeft,child:OutlinedButton.icon(onPressed:transferWarehouse,icon:const Icon(Icons.swap_horiz),label:const Text('تحويل مخزون'))),
+        ]))),
+        if(snapshot.connectionState==ConnectionState.waiting) const Center(child:CircularProgressIndicator()),
+        if(snapshot.hasError) Text('تعذر تحميل الأرصدة: ${snapshot.error}'),
+        if(snapshot.hasData) ...[
+          Text('أرصدة الأصناف (${balances.length})',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
+          ...balances.map((p)=>Card(child:ListTile(
+            leading:const CircleAvatar(child:Icon(Icons.inventory_2_outlined)),
+            title:Text(p['name'].toString()),
+            subtitle:Text('SKU: ${p['sku']??'—'}'),
+            trailing:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.end,children:[
+              Text(money(p['quantity']),style:const TextStyle(fontWeight:FontWeight.bold)),
+              Text('متاح',style:TextStyle(color:Colors.grey.shade600,fontSize:11)),
+            ]),
+          ))),
+        ],
+      ]);
+    },
+  );
+
+  Future<void> createWarehouse() async {
+    final name=TextEditingController(), location=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+      title:const Text('إضافة مستودع'),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[field(name,'اسم المستودع'),field(location,'الموقع / الوصف')]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('حفظ'))],
+    ));
+    if(ok==true){
+      try{await db.createWarehouse(name:name.text,location:location.text);await refresh();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم إنشاء المستودع.')));}
+      catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    }
+  }
+
+  Future<void> transferWarehouse() async {
+    final active=warehouses.where((w)=>w['is_active']==1).toList();
+    if(active.length<2 || products.isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('أضف مستودعاً آخر وصنفاً قبل التحويل.')));return;}
+    String from=selectedWarehouseId, to=active.firstWhere((w)=>w['id'].toString()!=from)['id'].toString();
+    String productId=products.first['id'].toString();
+    final quantity=TextEditingController(text:'1'), notes=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,set)=>AlertDialog(
+      title:const Text('تحويل مخزون بين المستودعات'),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        DropdownButtonFormField<String>(value:from,decoration:const InputDecoration(labelText:'من مستودع'),items:active.map((w)=>DropdownMenuItem(value:w['id'].toString(),child:Text(w['name'].toString()))).toList(),onChanged:(v)=>set(()=>from=v??from)),
+        DropdownButtonFormField<String>(value:to,decoration:const InputDecoration(labelText:'إلى مستودع'),items:active.where((w)=>w['id'].toString()!=from).map((w)=>DropdownMenuItem(value:w['id'].toString(),child:Text(w['name'].toString()))).toList(),onChanged:(v)=>set(()=>to=v??to)),
+        DropdownButtonFormField<String>(value:productId,decoration:const InputDecoration(labelText:'الصنف'),items:products.map((p)=>DropdownMenuItem(value:p['id'].toString(),child:Text(p['name'].toString()))).toList(),onChanged:(v)=>set(()=>productId=v??productId)),
+        field(quantity,'الكمية',number:true),field(notes,'ملاحظات'),
+      ])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('تنفيذ التحويل'))],
+    )));
+    if(ok==true){
+      try{await db.transferWarehouseStock(productId:productId,fromWarehouseId:from,toWarehouseId:to,quantity:double.tryParse(quantity.text)??0,notes:notes.text);await refresh();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم التحويل وتسجيل حركتي المخزون.')));}
+      catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    }
+  }
+
   Future<void> editProduct() async {
     final name=TextEditingController(),sku=TextEditingController(),category=TextEditingController(),price=TextEditingController(),cost=TextEditingController(),qty=TextEditingController();
     final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('إضافة صنف'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[field(name,'اسم الصنف'),field(sku,'الباركود / SKU'),field(category,'التصنيف'),field(price,'سعر البيع',number:true),field(cost,'التكلفة',number:true),field(qty,'الكمية الافتتاحية',number:true)])),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('حفظ'))]));
@@ -714,17 +789,18 @@ class _HomePageState extends State<HomePage> {
   Widget field(TextEditingController c,String label,{bool number=false})=>Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(controller:c,keyboardType:number?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label)));
   Future<void> newInvoice() async {
     if(products.isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('أضف صنفاً للمخزون أولاً')));return;}
-    String type='SALE',selected=products.first['id'].toString(); final partyController=TextEditingController(),qty=TextEditingController(text:'1'),price=TextEditingController(text:products.first['price'].toString()),paid=TextEditingController(text:'0'),tax=TextEditingController(text:'0');
+    String type='SALE',selected=products.first['id'].toString(); String invoiceWarehouse=warehouses.any((w)=>w['id'].toString()==selectedWarehouseId && w['is_active']==1)?selectedWarehouseId:'warehouse_main'; final partyController=TextEditingController(),qty=TextEditingController(text:'1'),price=TextEditingController(text:products.first['price'].toString()),paid=TextEditingController(text:'0'),tax=TextEditingController(text:'0');
     final chosen=<Map<String,dynamic>>[];
     final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,set)=>AlertDialog(title:const Text('إنشاء فاتورة'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       DropdownButtonFormField<String>(initialValue:type,decoration:const InputDecoration(labelText:'نوع الفاتورة'),items:const [DropdownMenuItem(value:'SALE',child:Text('مبيعات')),DropdownMenuItem(value:'SUPPLY',child:Text('مشتريات'))],onChanged:(v)=>set(()=>type=v??'SALE')),
       field(partyController,'اسم العميل / المورد'),
+      DropdownButtonFormField<String>(value:invoiceWarehouse,decoration:const InputDecoration(labelText:'مستودع الفاتورة'),items:warehouses.where((w)=>w['is_active']==1).map((w)=>DropdownMenuItem(value:w['id'].toString(),child:Text(w['name'].toString()))).toList(),onChanged:(v)=>set(()=>invoiceWarehouse=v??invoiceWarehouse)),
       DropdownButtonFormField<String>(initialValue:selected,decoration:const InputDecoration(labelText:'الصنف'),items:products.map((p)=>DropdownMenuItem(value:p['id'].toString(),child:Text('${p['name']} • ${money(p['price'])}'))).toList(),onChanged:(v)=>set(() { selected=v??selected; final chosenProduct=products.firstWhere((p)=>p['id']==selected); price.text=chosenProduct['price'].toString(); })),
       field(qty,'الكمية',number:true),field(price,'سعر الوحدة',number:true),field(tax,'الضريبة %',number:true),field(paid,'المبلغ المدفوع',number:true),
       OutlinedButton.icon(onPressed:(){final p=products.firstWhere((x)=>x['id']==selected);set(()=>chosen.add({'product_id':selected,'quantity':double.tryParse(qty.text)??1,'price':double.tryParse(price.text)??(p['price'] as num).toDouble(),'discount':0}));ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تمت إضافة الصنف للفاتورة')));},icon:const Icon(Icons.add),label:const Text('إضافة الصنف المحدد')),
       Text('الأصناف المضافة: ${chosen.length}')
     ])),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('حفظ الفاتورة'))])));
-    if(ok==true&&chosen.isNotEmpty){try{await db.createInvoice(type:type,partyId:parties.firstWhere((p)=>p['name'].toString().trim()==partyController.text.trim(),orElse:()=> <String,Object?>{})['id']?.toString(),partyName:partyController.text.trim().isEmpty?(type=='SALE'?'عميل نقدي':'مورد'):partyController.text.trim(),items:chosen,paid:double.tryParse(paid.text)??0,taxRate:double.tryParse(tax.text)??0);await refresh();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم حفظ الفاتورة والقيد المحاسبي')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
+    if(ok==true&&chosen.isNotEmpty){try{await db.createInvoice(type:type,partyId:parties.firstWhere((p)=>p['name'].toString().trim()==partyController.text.trim(),orElse:()=> <String,Object?>{})['id']?.toString(),partyName:partyController.text.trim().isEmpty?(type=='SALE'?'عميل نقدي':'مورد'):partyController.text.trim(),items:chosen,paid:double.tryParse(paid.text)??0,taxRate:double.tryParse(tax.text)??0,warehouseId:invoiceWarehouse);await refresh();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم حفظ الفاتورة والقيد المحاسبي')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
   }
   Future<void> backup() async {
     final action=await showModalBottomSheet<String>(context:context,builder:(c)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[ListTile(leading:const Icon(Icons.upload_file),title:const Text('إنشاء نسخة احتياطية'),onTap:()=>Navigator.pop(c,'export')),ListTile(leading:const Icon(Icons.restore),title:const Text('استعادة نسخة احتياطية'),onTap:()=>Navigator.pop(c,'import'))])));
