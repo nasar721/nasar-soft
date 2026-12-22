@@ -19,7 +19,8 @@ class AppDatabase {
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) await _createAdvancedTables(db);
         if (oldVersion < 3) await db.execute("ALTER TABLE journal_lines ADD COLUMN currency_code TEXT NOT NULL DEFAULT 'YER'");
-        if (oldVersion < 4) await _createVoucherTables(db);\n        if (oldVersion < 5) await db.execute('ALTER TABLE invoice_items ADD COLUMN unit_cost REAL');
+        if (oldVersion < 4) await _createVoucherTables(db);
+        if (oldVersion < 5) await db.execute('ALTER TABLE invoice_items ADD COLUMN unit_cost REAL');
       },
     );
     return _db!;
