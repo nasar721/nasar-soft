@@ -35,16 +35,17 @@ class _HomePageState extends State<HomePage> {
   int tab=0;
   final db=AppDatabase.instance;
   Map<String,dynamic> stats={};
-  List<Map<String,Object?>> products=[],parties=[],invoices=[];
+  List<Map<String,Object?>> products=[],parties=[],invoices=[],cashboxes=[],learningRules=[],accounts=[];
+  Map<String,dynamic> advanced={};
   bool loading=true;
   @override void initState(){super.initState();refresh();}
   Future<void> refresh() async {
-    final s=await db.dashboard(), p=await db.rows('products',orderBy:'name'), a=await db.rows('parties',orderBy:'name'), i=await db.rows('invoices',orderBy:'date DESC');
-    if(!mounted)return; setState(() { stats=s; products=p; parties=a; invoices=i; loading=false; });
+    final s=await db.dashboard(), p=await db.rows('products',orderBy:'name'), a=await db.rows('parties',orderBy:'name'), i=await db.rows('invoices',orderBy:'date DESC'), boxes=await db.cashboxBalances(), rules=await db.learningRules(), ac=await db.accountsForCashbox(), report=await db.advancedReport();
+    if(!mounted)return; setState(() { stats=s; products=p; parties=a; invoices=i; cashboxes=boxes; learningRules=rules; accounts=ac; advanced=report; loading=false; });
   }
   @override
   Widget build(BuildContext context) {
-    final pages = [dashboard(), invoicePage(), productPage(), partyPage(), reportPage()];
+    final pages = [dashboard(), invoicePage(), productPage(), partyPage(), reportPage(), cashboxPage(), learningPage()];
     return Scaffold(
       appBar: AppBar(
         title: const Text('ناصر سوفت', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -58,7 +59,9 @@ class _HomePageState extends State<HomePage> {
               ? FloatingActionButton.extended(onPressed: editProduct, icon: const Icon(Icons.add), label: const Text('صنف جديد'))
               : tab == 3
                   ? FloatingActionButton.extended(onPressed: editParty, icon: const Icon(Icons.add), label: const Text('طرف جديد'))
-                  : null,
+                  : tab == 5
+                      ? FloatingActionButton.extended(onPressed: createCashbox, icon: const Icon(Icons.add), label: const Text('صندوق جديد'))
+                      : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
         onDestinationSelected: (v) => setState(() => tab = v),
@@ -68,6 +71,8 @@ class _HomePageState extends State<HomePage> {
           NavigationDestination(icon: Icon(Icons.inventory_2_outlined), label: 'المخزون'),
           NavigationDestination(icon: Icon(Icons.people_outline), label: 'الأطراف'),
           NavigationDestination(icon: Icon(Icons.analytics_outlined), label: 'التقارير'),
+          NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'الصناديق'),
+          NavigationDestination(icon: Icon(Icons.psychology_outlined), label: 'التعلّم'),
         ],
       ),
     );
@@ -129,36 +134,129 @@ class _HomePageState extends State<HomePage> {
           )).toList(),
   );
 
-  Widget reportPage() => ListView(
-    padding: const EdgeInsets.all(16),
-    children: [
-      const Text('ملخص الحسابات', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-      const SizedBox(height: 12),
-      for (final entry in <String, Object?>{
-        'إجمالي المبيعات': stats['income'],
-        'التكاليف والمصروفات': stats['expenses'],
-        'صافي الربح التقديري': stats['profit'],
-        'قيمة المخزون بالتكلفة': stats['stock'],
-        'مستحقات العملاء': stats['receivable'],
-        'مستحقات الموردين': stats['payable'],
-        'عدد الفواتير': stats['invoices'],
-      }.entries)
-        Card(
-          child: ListTile(
-            title: Text(entry.key),
-            trailing: Text(
-              entry.value is num ? money(entry.value) : '${entry.value ?? 0}',
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-        ),
-      const SizedBox(height: 8),
-      const Text(
-        'ملاحظة: صافي الربح هنا مؤشر مبسط، وليس قائمة دخل نهائية؛ يلزم استكمال قيود المصروفات والتسويات والجرد قبل الاعتماد المحاسبي.',
-        style: TextStyle(color: Colors.black54),
-      ),
-    ],
+  Widget reportPage() {
+    final monthly = (advanced['monthly'] as List?) ?? const [];
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text('ملخص الحسابات', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        for (final entry in <String, Object?>{
+          'إجمالي المبيعات': stats['income'],
+          'التكاليف والمصروفات': stats['expenses'],
+          'صافي الربح التقديري': stats['profit'],
+          'قيمة المخزون بالتكلفة': stats['stock'],
+          'مستحقات العملاء': stats['receivable'],
+          'مستحقات الموردين': stats['payable'],
+          'عدد الفواتير': stats['invoices'],
+          'إجمالي الإيداعات في الصناديق': advanced['cash_in'],
+          'إجمالي المصروف من الصناديق': advanced['cash_out'],
+        }.entries)
+          Card(child: ListTile(title: Text(entry.key), trailing: Text(entry.value is num ? money(entry.value) : '${entry.value ?? 0}', style: const TextStyle(fontWeight: FontWeight.bold)))),
+        const SizedBox(height: 16),
+        const Text('ملخص شهري — آخر 12 شهرًا', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        if (monthly.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد بيانات شهرية كافية بعد.')),
+        for (final row in monthly)
+          Card(child: ListTile(
+            title: Text('${row['month']}'),
+            subtitle: Text('فواتير: ${row['invoice_count']} • مشتريات: ${money(row['purchases'])}'),
+            trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [const Text('المبيعات'), Text(money(row['sales']), style: const TextStyle(fontWeight: FontWeight.bold))]),
+          )),
+        const SizedBox(height: 8),
+        const Text('صافي الربح مؤشر مبسط من القيود المسجلة، وليس قائمة دخل نهائية. راجع التسويات والضرائب والجرد قبل الاعتماد المحاسبي.', style: TextStyle(color: Colors.black54)),
+      ],
+    );
+  }
+
+  Widget cashboxPage() => RefreshIndicator(
+    onRefresh: refresh,
+    child: ListView(padding: const EdgeInsets.all(12), children: [
+      const Text('الصناديق المالية', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+      const Text('كل صندوق مرتبط بحساب مستقل وقيوده محفوظة في دفتر اليومية.'),
+      const SizedBox(height: 10),
+      if (cashboxes.isEmpty) const Text('لا توجد صناديق. أنشئ الصندوق الأول.'),
+      for (final box in cashboxes)
+        Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [const Icon(Icons.account_balance_wallet, color: Color(0xff1457a6)), const SizedBox(width: 8), Expanded(child: Text('${box['name']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17))), Text('${box['currency_code']}')]),
+          const SizedBox(height: 8),
+          Text('الرصيد: ${money(box['balance'])}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, children: [
+            OutlinedButton.icon(onPressed: () => cashboxMovement(box, 'IN'), icon: const Icon(Icons.call_received), label: const Text('إيداع')),
+            OutlinedButton.icon(onPressed: () => cashboxMovement(box, 'OUT'), icon: const Icon(Icons.call_made), label: const Text('صرف')),
+          ]),
+        ]))),
+    ]),
   );
+
+  Widget learningPage() => RefreshIndicator(
+    onRefresh: refresh,
+    child: ListView(padding: const EdgeInsets.all(16), children: [
+      const Text('التعلّم الذاتي الموجّه', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      const Text('يتعلم التطبيق من التصنيفات التي تؤكدها بنفسك. يقترح الحساب المناسب عند تكرار الوصف، ولا ينشئ قيودًا ولا يغيّر الأرصدة تلقائيًا.', style: TextStyle(color: Colors.black54)),
+      const SizedBox(height: 12),
+      if (learningRules.isEmpty) const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('لا توجد قواعد تعلّم بعد. عند تسجيل حركة صندوق، اختر «تذكّر هذا التصنيف» لبناء أول قاعدة.'))),
+      for (final rule in learningRules)
+        Card(child: ListTile(
+          leading: const Icon(Icons.auto_awesome),
+          title: Text('${rule['keyword']}'),
+          subtitle: Text('التصنيف: ${rule['account_name'] ?? rule['account_id']} • مرات الاستخدام: ${rule['use_count']}'),
+        )),
+    ]),
+  );
+
+  Future<void> createCashbox() async {
+    final name = TextEditingController(), opening = TextEditingController(text: '0');
+    String currency = 'YER';
+    final ok = await showDialog<bool>(context: context, builder: (c) => StatefulBuilder(builder: (c, set) => AlertDialog(
+      title: const Text('إنشاء صندوق جديد'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        field(name, 'اسم الصندوق'),
+        DropdownButtonFormField<String>(initialValue: currency, decoration: const InputDecoration(labelText: 'العملة'), items: const [
+          DropdownMenuItem(value: 'YER', child: Text('ريال يمني')),
+          DropdownMenuItem(value: 'SAR', child: Text('ريال سعودي')),
+          DropdownMenuItem(value: 'USD', child: Text('دولار أمريكي')),
+        ], onChanged: (v) => set(() => currency = v ?? 'YER')),
+        field(opening, 'الرصيد الافتتاحي', number: true),
+      ]),
+      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حفظ'))],
+    )));
+    if (ok == true) {
+      try { await db.createCashbox(name: name.text, currencyCode: currency, openingBalance: double.tryParse(opening.text) ?? 0); await refresh(); }
+      catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()))); }
+    }
+  }
+
+  Future<void> cashboxMovement(Map<String,Object?> box, String direction) async {
+    final amount = TextEditingController(), description = TextEditingController();
+    final choices = accounts.where((a) => a['id'] != box['account_id']).toList();
+    if (choices.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لا توجد حسابات مقابلة متاحة.'))); return; }
+    String selectedAccount = (choices.firstWhere((a) => a['id'] == 'acc_other_exp', orElse: () => choices.first)['id']).toString();
+    bool remember = false;
+    final ok = await showDialog<bool>(context: context, builder: (c) => StatefulBuilder(builder: (c, set) => AlertDialog(
+      title: Text(direction == 'IN' ? 'إيداع في ${box['name']}' : 'صرف من ${box['name']}'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        field(amount, 'المبلغ', number: true),
+        field(description, 'البيان / الوصف'),
+        DropdownButtonFormField<String>(initialValue: selectedAccount, isExpanded: true, decoration: const InputDecoration(labelText: 'الحساب المقابل'), items: choices.map((a) => DropdownMenuItem(value: a['id'].toString(), child: Text(a['name'].toString(), overflow: TextOverflow.ellipsis))).toList(), onChanged: (v) => set(() => selectedAccount = v ?? selectedAccount)),
+        TextButton.icon(onPressed: () async {
+          final suggestion = await db.suggestAccountForDescription(description.text);
+          if (suggestion != null && choices.any((a) => a['id'] == suggestion)) set(() => selectedAccount = suggestion);
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(suggestion == null ? 'لا يوجد تصنيف متعلم لهذا الوصف.' : 'تم اقتراح التصنيف المحفوظ؛ راجعه قبل الحفظ.')));
+        }, icon: const Icon(Icons.lightbulb_outline), label: const Text('اقتراح تصنيف متعلم')),
+        CheckboxListTile(value: remember, onChanged: (v) => set(() => remember = v ?? false), title: const Text('تذكّر هذا التصنيف للحركات المشابهة'), controlAffinity: ListTileControlAffinity.leading, contentPadding: EdgeInsets.zero),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('تسجيل الحركة'))],
+    )));
+    if (ok == true) {
+      try {
+        await db.recordCashboxMovement(cashboxId: box['id'].toString(), direction: direction, amount: double.tryParse(amount.text) ?? 0, description: description.text, contraAccountId: selectedAccount, rememberClassification: remember);
+        await refresh();
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تسجيل الحركة والقيد المتوازن.')));
+      } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString()))); }
+    }
+  }
 
   Future<void> editProduct() async {
     final name=TextEditingController(),sku=TextEditingController(),category=TextEditingController(),price=TextEditingController(),cost=TextEditingController(),qty=TextEditingController();
