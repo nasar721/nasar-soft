@@ -388,6 +388,14 @@ class AppDatabase {
       await txn.insert('journal_lines', {'id':'${header}_2','header_id':header,'account_id':creditAccountId,'debit':0,'credit':amount,'note':'دائن','currency_code':currencyCode});
     });
   }
+  Future<Map<String, Object?>> invoiceDetails(String invoiceId) async {
+    final db = await database;
+    final headers = await db.query('invoices', where: 'id = ?', whereArgs: [invoiceId], limit: 1);
+    if (headers.isEmpty) throw Exception('الفاتورة غير موجودة');
+    final items = await db.query('invoice_items', where: 'invoice_id = ?', whereArgs: [invoiceId], orderBy: 'rowid ASC');
+    return {'invoice': headers.first, 'items': items};
+  }
+
   Future<List<Map<String,Object?>>> vouchers({int limit = 200}) async =>
       (await database).rawQuery('''SELECT v.*, c.name AS cashbox_name FROM vouchers v
         LEFT JOIN cashboxes c ON c.id=v.cashbox_id ORDER BY v.date DESC LIMIT ?''', [limit]);
