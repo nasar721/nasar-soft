@@ -212,7 +212,7 @@ const App: React.FC = () => {
   const handleCreateInvoice = (newInvoice: Invoice) => {
     const invoiceAmounts = [newInvoice.subtotal, newInvoice.totalDiscount, newInvoice.totalTax, newInvoice.total, newInvoice.paidAmount];
     if (invoiceAmounts.some(value => !Number.isFinite(value) || value < 0) ||
-        newInvoice.totalDiscount > newInvoice.subtotal ||
+        newInvoice.total <= 0 || newInvoice.totalDiscount > newInvoice.subtotal ||
         Math.abs(newInvoice.total - (newInvoice.subtotal - newInvoice.totalDiscount + newInvoice.totalTax)) > 0.005 ||
         !Array.isArray(newInvoice.items) || newInvoice.items.length === 0 ||
         newInvoice.items.some(item => !Number.isFinite(item.quantity) || item.quantity <= 0 ||
@@ -336,13 +336,12 @@ const App: React.FC = () => {
   };
 
   const handleAddItemToWarehouse = (item: Omit<InventoryItem, 'id'>, supplierId?: string) => {
-    if (!item.name.trim() || ![item.price, item.cost, item.quantity].every(Number.isFinite) || item.price < 0 || item.cost < 0 || item.quantity < 0) {
+    if (!item.name.trim() || ![item.price, item.cost, item.quantity].every(Number.isFinite) || item.price < 0 || item.cost < 0 || item.quantity < 0 || !Number.isFinite(item.quantity * item.cost)) {
       alert('تحقق من اسم المنتج والسعر والتكلفة والكمية؛ يجب أن تكون القيم أرقاماً غير سالبة.');
       return;
     }
     const itemId = `item_${Date.now()}`;
     const newItem: InventoryItem = { ...item, id: itemId };
-    setInventory(prev => [...prev, newItem]);
 
     if (newItem.quantity > 0 && newItem.cost > 0) {
       const headerId = `h_open_${itemId}`;
@@ -363,6 +362,7 @@ const App: React.FC = () => {
       setHeaders(prev => [header, ...prev]);
       setLines(prev => [...prev, ...newLines]);
     }
+    setInventory(prev => [...prev, newItem]);
   };
 
   const handleQuickAdd = (type: TransactionType) => {
