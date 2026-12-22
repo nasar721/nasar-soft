@@ -741,7 +741,7 @@ class _HomePageState extends State<HomePage> {
           const Text('إدارة المستودعات', style: TextStyle(fontSize:18,fontWeight:FontWeight.bold)),
           const SizedBox(height:10),
           DropdownButtonFormField<String>(
-            value: active.any((w)=>w['id'].toString()==selectedWarehouseId) ? selectedWarehouseId : null,
+            initialValue: active.any((w)=>w['id'].toString()==selectedWarehouseId) ? selectedWarehouseId : null,
             decoration: const InputDecoration(labelText:'المستودع المحدد'),
             items: active.map((w)=>DropdownMenuItem(value:w['id'].toString(),child:Text(w['name'].toString()))).toList(),
             onChanged:(v)=>setState(()=>selectedWarehouseId=v??selectedWarehouseId),
@@ -821,9 +821,9 @@ class _HomePageState extends State<HomePage> {
     final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,set)=>AlertDialog(
       title:const Text('تحويل مخزون بين المستودعات'),
       content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
-        DropdownButtonFormField<String>(value:from,decoration:const InputDecoration(labelText:'من مستودع'),items:active.map((w)=>DropdownMenuItem(value:w['id'].toString(),child:Text(w['name'].toString()))).toList(),onChanged:(v)=>set(()=>from=v??from)),
-        DropdownButtonFormField<String>(value:to,decoration:const InputDecoration(labelText:'إلى مستودع'),items:active.where((w)=>w['id'].toString()!=from).map((w)=>DropdownMenuItem(value:w['id'].toString(),child:Text(w['name'].toString()))).toList(),onChanged:(v)=>set(()=>to=v??to)),
-        DropdownButtonFormField<String>(value:productId,decoration:const InputDecoration(labelText:'الصنف'),items:products.map((p)=>DropdownMenuItem(value:p['id'].toString(),child:Text(p['name'].toString()))).toList(),onChanged:(v)=>set(()=>productId=v??productId)),
+        DropdownButtonFormField<String>(initialValue:from,decoration:const InputDecoration(labelText:'من مستودع'),items:active.map((w)=>DropdownMenuItem(value:w['id'].toString(),child:Text(w['name'].toString()))).toList(),onChanged:(v)=>set(()=>from=v??from)),
+        DropdownButtonFormField<String>(initialValue:to,decoration:const InputDecoration(labelText:'إلى مستودع'),items:active.where((w)=>w['id'].toString()!=from).map((w)=>DropdownMenuItem(value:w['id'].toString(),child:Text(w['name'].toString()))).toList(),onChanged:(v)=>set(()=>to=v??to)),
+        DropdownButtonFormField<String>(initialValue:productId,decoration:const InputDecoration(labelText:'الصنف'),items:products.map((p)=>DropdownMenuItem(value:p['id'].toString(),child:Text(p['name'].toString()))).toList(),onChanged:(v)=>set(()=>productId=v??productId)),
         field(quantity,'الكمية',number:true),field(notes,'ملاحظات'),
       ])),
       actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('تنفيذ التحويل'))],
@@ -853,7 +853,7 @@ class _HomePageState extends State<HomePage> {
     final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,set)=>AlertDialog(title:const Text('إنشاء فاتورة'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       DropdownButtonFormField<String>(initialValue:type,decoration:const InputDecoration(labelText:'نوع الفاتورة'),items:const [DropdownMenuItem(value:'SALE',child:Text('مبيعات')),DropdownMenuItem(value:'SUPPLY',child:Text('مشتريات'))],onChanged:(v)=>set(()=>type=v??'SALE')),
       field(partyController,'اسم العميل / المورد'),
-      DropdownButtonFormField<String>(value:invoiceWarehouse,decoration:const InputDecoration(labelText:'مستودع الفاتورة'),items:warehouses.where((w)=>w['is_active']==1).map((w)=>DropdownMenuItem(value:w['id'].toString(),child:Text(w['name'].toString()))).toList(),onChanged:(v)=>set(()=>invoiceWarehouse=v??invoiceWarehouse)),
+      DropdownButtonFormField<String>(initialValue:invoiceWarehouse,decoration:const InputDecoration(labelText:'مستودع الفاتورة'),items:warehouses.where((w)=>w['is_active']==1).map((w)=>DropdownMenuItem(value:w['id'].toString(),child:Text(w['name'].toString()))).toList(),onChanged:(v)=>set(()=>invoiceWarehouse=v??invoiceWarehouse)),
       DropdownButtonFormField<String>(initialValue:selected,decoration:const InputDecoration(labelText:'الصنف'),items:products.map((p)=>DropdownMenuItem(value:p['id'].toString(),child:Text('${p['name']} • ${money(p['price'])}'))).toList(),onChanged:(v)=>set(() { selected=v??selected; final chosenProduct=products.firstWhere((p)=>p['id']==selected); price.text=chosenProduct['price'].toString(); })),
       field(qty,'الكمية',number:true),field(price,'سعر الوحدة',number:true),field(tax,'الضريبة %',number:true),field(paid,'المبلغ المدفوع',number:true),
       OutlinedButton.icon(onPressed:(){final p=products.firstWhere((x)=>x['id']==selected);set(()=>chosen.add({'product_id':selected,'quantity':double.tryParse(qty.text)??1,'price':double.tryParse(price.text)??(p['price'] as num).toDouble(),'discount':0}));ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تمت إضافة الصنف للفاتورة')));},icon:const Icon(Icons.add),label:const Text('إضافة الصنف المحدد')),
