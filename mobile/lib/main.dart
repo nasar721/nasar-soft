@@ -35,13 +35,13 @@ class _HomePageState extends State<HomePage> {
   int tab=0;
   final db=AppDatabase.instance;
   Map<String,dynamic> stats={};
-  List<Map<String,Object?>> products=[],parties=[],invoices=[],cashboxes=[],learningRules=[],accounts=[];
+  List<Map<String,Object?>> products=[],parties=[],invoices=[],cashboxes=[],learningRules=[],accounts=[],integrityIssues=[];
   Map<String,dynamic> advanced={};
   bool loading=true;
   @override void initState(){super.initState();refresh();}
   Future<void> refresh() async {
-    final s=await db.dashboard(), p=await db.rows('products',orderBy:'name'), a=await db.rows('parties',orderBy:'name'), i=await db.rows('invoices',orderBy:'date DESC'), boxes=await db.cashboxBalances(), rules=await db.learningRules(), ac=await db.accountsForCashbox(), report=await db.advancedReport();
-    if(!mounted)return; setState(() { stats=s; products=p; parties=a; invoices=i; cashboxes=boxes; learningRules=rules; accounts=ac; advanced=report; loading=false; });
+    final s=await db.dashboard(), p=await db.rows('products',orderBy:'name'), a=await db.rows('parties',orderBy:'name'), i=await db.rows('invoices',orderBy:'date DESC'), boxes=await db.cashboxBalances(), rules=await db.learningRules(), ac=await db.accountsForCashbox(), report=await db.advancedReport(), issues=await db.journalIntegrityIssues();
+    if(!mounted)return; setState(() { stats=s; products=p; parties=a; invoices=i; cashboxes=boxes; learningRules=rules; accounts=ac; advanced=report; integrityIssues=issues; loading=false; });
   }
   @override
   Widget build(BuildContext context) {
@@ -140,6 +140,31 @@ class _HomePageState extends State<HomePage> {
       padding: const EdgeInsets.all(16),
       children: [
         const Text('ملخص الحسابات', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        Card(
+          color: integrityIssues.isEmpty ? Colors.green.shade50 : Colors.orange.shade50,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(integrityIssues.isEmpty ? Icons.verified_outlined : Icons.warning_amber_rounded,
+                  color: integrityIssues.isEmpty ? Colors.green.shade800 : Colors.deepOrange),
+                const SizedBox(width: 8),
+                Expanded(child: Text(
+                  integrityIssues.isEmpty ? 'فحص القيود: لا توجد فروقات ظاهرة' : 'تنبيه: توجد ${integrityIssues.length} قيود تحتاج مراجعة',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                )),
+              ]),
+              for (final issue in integrityIssues.take(5))
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('${issue['date']} • ${issue['description']} • ${issue['currency_code']} • مدين: ${money(issue['debit_total'])} / دائن: ${money(issue['credit_total'])}'),
+                ),
+              if (integrityIssues.length > 5)
+                Text('وهناك ${integrityIssues.length - 5} قيود أخرى.'),
+            ]),
+          ),
+        ),
         const SizedBox(height: 12),
         for (final entry in <String, Object?>{
           'إجمالي المبيعات': stats['income'],
