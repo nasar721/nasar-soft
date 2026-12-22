@@ -755,7 +755,7 @@ class AppDatabase {
   Future<void> importAll(Map<String,dynamic> data) async {
     if (data['format'] != 'nasser-soft-sqlite-backup' || (data['version'] != 1 && data['version'] != 2 && data['version'] != 3 && data['version'] != 4 && data['version'] != 5)) throw Exception('ملف النسخة الاحتياطية غير مدعوم');
     final db = await database;
-    final tables = ['journal_lines','journal_headers','invoice_items','invoices','employees','products','parties','vouchers','cashbox_transactions','cashboxes','warehouse_stock','stock_movements','warehouses','accounts','currencies','settings','learning_rules'];
+    final tables = ['journal_lines','journal_headers','invoice_items','invoices','employees','vouchers','cashbox_transactions','cashboxes','stock_movements','warehouse_stock','products','parties','warehouses','accounts','currencies','settings','learning_rules'];
     await db.transaction((txn) async {
       for (final table in tables) { await txn.delete(table); }
       for (final table in tables.reversed) {
