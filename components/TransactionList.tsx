@@ -126,17 +126,22 @@ const TransactionList: React.FC<TransactionListProps> = ({ headers, lines, accou
                   const incomeLine = entryLines.find(l => accountMap.get(l.accountId)?.type === 'INCOME');
                   const expenseLine = entryLines.find(l => accountMap.get(l.accountId)?.type === 'EXPENSE');
                   
+                  const isTransfer = h.txType === 'TRANSFER';
+                  const transferOut = isTransfer ? entryLines.find(line => line.credit > 0 && accountMap.get(line.accountId)?.type === 'ASSET') : undefined;
+                  const transferIn = isTransfer ? entryLines.find(line => line.debit > 0 && accountMap.get(line.accountId)?.type === 'ASSET') : undefined;
                   const isIncome = !!incomeLine;
-                  const amount = isIncome ? (incomeLine?.credit || 0) : (expenseLine?.debit || 0);
-                  const categoryName = isIncome 
-                    ? accountMap.get(incomeLine?.accountId || '')?.name 
-                    : accountMap.get(expenseLine?.accountId || '')?.name;
+                  const amount = isTransfer ? (transferOut?.credit || 0) : isIncome ? (incomeLine?.credit || 0) : (expenseLine?.debit || 0);
+                  const categoryName = isTransfer
+                    ? `${accountMap.get(transferOut?.accountId || '')?.name || 'حساب'} ← ${accountMap.get(transferIn?.accountId || '')?.name || 'حساب'}`
+                    : isIncome
+                      ? accountMap.get(incomeLine?.accountId || '')?.name
+                      : accountMap.get(expenseLine?.accountId || '')?.name;
 
                   return (
                     <div key={h.id} className="bg-white p-5 rounded-[2rem] border border-slate-50 flex items-center justify-between shadow-sm hover:shadow-md transition-all group relative overflow-hidden">
                       <div className="flex items-center gap-5">
-                        <div className={`p-4 rounded-2xl ${isIncome ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-500'}`}>
-                          {isIncome ? <ArrowUpIcon className="w-5 h-5 stroke-[3]" /> : <ArrowDownIcon className="w-5 h-5 stroke-[3]" />}
+                        <div className={`p-4 rounded-2xl ${isTransfer ? 'bg-blue-50 text-blue-600' : isIncome ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-500'}`}>
+                          {isTransfer ? <ArrowUpIcon className="w-5 h-5 stroke-[3] rotate-45" /> : isIncome ? <ArrowUpIcon className="w-5 h-5 stroke-[3]" /> : <ArrowDownIcon className="w-5 h-5 stroke-[3]" />}
                         </div>
                         <div>
                           <p className="font-black text-sm text-slate-800">{h.description}</p>
@@ -152,8 +157,8 @@ const TransactionList: React.FC<TransactionListProps> = ({ headers, lines, accou
                       </div>
                       
                       <div className="flex flex-col items-end gap-2">
-                        <span className={`text-sm font-black tabular-nums ${isIncome ? 'text-emerald-600' : 'text-slate-800'}`}>
-                          {isIncome ? '+' : '-'}{amount.toLocaleString()}
+                        <span className={`text-sm font-black tabular-nums ${isTransfer ? 'text-blue-600' : isIncome ? 'text-emerald-600' : 'text-slate-800'}`}>
+                          {isTransfer ? '' : isIncome ? '+' : '-'}{amount.toLocaleString()}
                         </span>
                         <button 
                           onClick={() => setDeleteId(h.id)} 
