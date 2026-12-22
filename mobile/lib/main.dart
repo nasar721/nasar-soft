@@ -245,7 +245,7 @@ class _HomePageState extends State<HomePage> {
           Expanded(child: Text('تحليل هامش الربح الذكي', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
         ]),
         const SizedBox(height: 4),
-        const Text('ترتيب الأصناف حسب الربح الإجمالي التقديري من المبيعات.', style: TextStyle(color: Colors.black54, fontSize: 12)),
+        const Text('ترتيب الأصناف حسب الربح الإجمالي، باستخدام تكلفة البيع المحفوظة متى توفرت.', style: TextStyle(color: Colors.black54, fontSize: 12)),
         const SizedBox(height: 12),
         for (var index = 0; index < profitAnalysis.length; index++)
           Builder(builder: (context) {
@@ -266,7 +266,7 @@ class _HomePageState extends State<HomePage> {
                   value: ratio, minHeight: 9, color: color, backgroundColor: Colors.black12,
                 )),
                 const SizedBox(height: 3),
-                Text('ربح تقديري: ${money(profit)} • مبيعات: ${money(item['net_sales'])}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                Text('ربح: ${money(profit)} • مبيعات: ${money(item['net_sales'])}', style: const TextStyle(fontSize: 11, color: Colors.black54)),\n                Text(item['is_historical_cost'] == true ? 'التكلفة: محفوظة وقت البيع' : 'التكلفة: تقديرية للسجلات القديمة', style: TextStyle(fontSize: 10, color: item['is_historical_cost'] == true ? Colors.teal : Colors.deepOrange)),
               ]),
             );
           }),
@@ -287,7 +287,7 @@ class _HomePageState extends State<HomePage> {
                   ]),
           ),
         const SizedBox(height: 4),
-        const Text('التوصيات محلية وتعمل دون إنترنت. السعر المستهدف محسوب على هامش إجمالي 30% قبل المصاريف والضرائب؛ اختبره مع الطلب والمنافسة. التكلفة المستخدمة هي التكلفة الحالية للصنف، لذلك قد لا تعكس تكلفة تاريخ البيع بدقة.',
+        const Text('التحليل محلي ويعمل دون إنترنت. السعر المستهدف يفترض هامشاً إجمالياً قدره 30% قبل المصاريف والضرائب، وليس تغييراً تلقائياً للسعر. الفواتير الجديدة تحفظ تكلفة الصنف وقت البيع؛ أما الفواتير القديمة فتستخدم التكلفة الحالية كتقدير.',
           style: TextStyle(fontSize: 11, color: Colors.black54)),
       ]),
     ));
