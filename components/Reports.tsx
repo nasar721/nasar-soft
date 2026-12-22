@@ -15,7 +15,9 @@ interface ReportsProps {
 
 const Reports: React.FC<ReportsProps> = ({ lines, headers, accounts, summary, companySettings, invoices }) => {
   const [period, setPeriod] = useState<ReportPeriod>('all');
-  const periodHeaders = useMemo(() => filterHeadersByPeriod(headers, period), [headers, period]);
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const periodHeaders = useMemo(() => filterHeadersByPeriod(headers, period, customFrom, customTo), [headers, period, customFrom, customTo]);
   const periodHeaderIds = useMemo(() => new Set(periodHeaders.map(header => header.id)), [periodHeaders]);
   const periodLines = useMemo(() => lines.filter(line => periodHeaderIds.has(line.headerId)), [lines, periodHeaderIds]);
   const monthlyTrends = useMemo(() => computeMonthlyJournalTrends(headers, lines, accounts, 6), [headers, lines, accounts]);
@@ -66,7 +68,12 @@ const Reports: React.FC<ReportsProps> = ({ lines, headers, accounts, summary, co
           <option value="last_month">الشهر الماضي</option>
           <option value="last_3m">آخر 3 أشهر</option>
           <option value="this_year">هذا العام</option>
+          <option value="custom">فترة مخصصة</option>
         </select>
+        {period === 'custom' && <>
+          <input aria-label="من تاريخ" type="date" value={customFrom} onChange={event => setCustomFrom(event.target.value)} className="min-h-10 rounded-xl border border-slate-200 bg-slate-50 px-2 text-xs" />
+          <input aria-label="إلى تاريخ" type="date" value={customTo} min={customFrom || undefined} onChange={event => setCustomTo(event.target.value)} className="min-h-10 rounded-xl border border-slate-200 bg-slate-50 px-2 text-xs" />
+        </>}
         <span className="text-[10px] text-slate-400">تصفية قائمة الدخل فقط؛ الميزانية تعرض الأرصدة الكلية.</span>
       </div>
 
@@ -133,9 +140,9 @@ const Reports: React.FC<ReportsProps> = ({ lines, headers, accounts, summary, co
                 <span className="font-bold text-slate-500">{point.label}</span>
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2"><span className="text-emerald-700">إيراد</span><strong className="tabular-nums">{point.income.toLocaleString()}</strong></div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, point.income / Math.max(1, ...monthlyTrends.map(item => item.income)) * 100)}%` }} /></div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, Math.max(0, point.income / Math.max(1, ...monthlyTrends.map(item => item.income)) * 100))}%` }} /></div>
                   <div className="flex items-center justify-between gap-2"><span className="text-rose-700">مصروف</span><strong className="tabular-nums">{point.expense.toLocaleString()}</strong></div>
-                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-rose-500" style={{ width: `${Math.min(100, point.expense / Math.max(1, ...monthlyTrends.map(item => item.expense)) * 100)}%` }} /></div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-rose-500" style={{ width: `${Math.min(100, Math.max(0, point.expense / Math.max(1, ...monthlyTrends.map(item => item.expense)) * 100))}%` }} /></div>
                   <div className="text-[10px] font-black text-slate-600">الصافي: {point.profit.toLocaleString()}</div>
                 </div>
               </div>
