@@ -26,18 +26,20 @@ const TransactionForm: React.FC<TransactionFormProps> = ({ onAdd, initialType = 
   }, [initialType]);
 
   useEffect(() => {
+    let cancelled = false;
     const observer = async () => {
       const numAmount = parseFloat(amount) || 0;
       if (type !== TransactionType.TRANSFER && (description.length >= 2 || numAmount > 0)) {
         setAiInfo(prev => ({ ...prev, active: true }));
         const result = await suggestCategory(description, numAmount);
+        if (cancelled) return;
         setCategory(result.category);
         setAiInfo({ source: result.source, active: false });
       }
     };
 
     const debounce = setTimeout(observer, 350);
-    return () => clearTimeout(debounce);
+    return () => { cancelled = true; clearTimeout(debounce); };
   }, [description, amount, type]);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -63,21 +65,21 @@ const TransactionForm: React.FC<TransactionFormProps> = ({ onAdd, initialType = 
             <div className="flex bg-slate-100 p-1.5 rounded-2xl gap-1">
               <button
                 type="button"
-                onClick={() => setType(TransactionType.INCOME)}
+                onClick={() => { setType(TransactionType.INCOME); setCategory('أخرى'); }}
                 className={`flex-1 py-4 rounded-xl text-xs font-black transition-all ${type === TransactionType.INCOME ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-400'}`}
               >
                 إيراد جديد
               </button>
               <button
                 type="button"
-                onClick={() => setType(TransactionType.EXPENSE)}
+                onClick={() => { setType(TransactionType.EXPENSE); setCategory('أخرى'); }}
                 className={`flex-1 py-4 rounded-xl text-xs font-black transition-all ${type === TransactionType.EXPENSE ? 'bg-white text-rose-600 shadow-sm' : 'text-slate-400'}`}
               >
                 مصروف جديد
               </button>
               <button
                 type="button"
-                onClick={() => setType(TransactionType.TRANSFER)}
+                onClick={() => { setType(TransactionType.TRANSFER); setCategory('بنك / تحويل'); }}
                 className={`flex-1 py-4 rounded-xl text-[10px] font-black transition-all ${type === TransactionType.TRANSFER ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-400'}`}
               >
                 تحويل داخلي
@@ -140,8 +142,6 @@ const TransactionForm: React.FC<TransactionFormProps> = ({ onAdd, initialType = 
                 >
                   <option value="نقدًا (الخزينة)">كاش (نقدًا)</option>
                   <option value="بنك / تحويل">تحويل بنكي</option>
-                  <option value="محفظة إلكترونية">محفظة إلكترونية</option>
-                  <option value="بطاقة / تسويات">بطاقة / تسويات</option>
                   <option value="محفظة إلكترونية">محفظة إلكترونية</option>
                   <option value="بطاقة / تسويات">بطاقة / تسويات</option>
                 </select>
