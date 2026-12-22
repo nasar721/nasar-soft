@@ -573,6 +573,61 @@ class AppDatabase {
       (await database).rawQuery('''SELECT l.*, a.name AS account_name FROM learning_rules l
         LEFT JOIN accounts a ON a.id=l.account_id ORDER BY l.use_count DESC, l.updated_at DESC''');
 
+  /// تحليل هامش الربح محلياً اعتماداً على مبيعات الأصناف وتكلفتها الحالية.
+  /// التكلفة تاريخية غير محفوظة في سطور الفواتير القديمة، لذا تُعرض النتائج كتقديرات.
+  Future<List<Map<String,Object?>>> profitMarginAnalysis({int limit = 8}) async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT ii.product_id, ii.name,
+        SUM(ii.quantity) AS sold_quantity,
+        SUM(ii.total) AS net_sales,
+        CASE WHEN SUM(ii.quantity) > 0
+          THEN SUM(ii.total) / SUM(ii.quantity) ELSE 0 END AS average_sale_price,
+        COALESCE(MAX(p.cost), 0) AS current_unit_cost
+      FROM invoice_items ii
+      INNER JOIN invoices i ON i.id = ii.invoice_id
+      LEFT JOIN products p ON p.id = ii.product_id
+      WHERE i.type = 'SALE'
+      GROUP BY ii.product_id, ii.name
+      HAVING SUM(ii.quantity) > 0
+      ORDER BY SUM(ii.total) DESC
+    ''');
+    final result = <Map<String,Object?>>[];
+    for (final row in rows) {
+      final quantity = (row['sold_quantity'] as num?)?.toDouble() ?? 0;
+      final sales = (row['net_sales'] as num?)?.toDouble() ?? 0;
+      final averagePrice = (row['average_sale_price'] as num?)?.toDouble() ?? 0;
+      final unitCost = (row['current_unit_cost'] as num?)?.toDouble() ?? 0;
+      final estimatedCost = quantity * unitCost;
+      final grossProfit = sales - estimatedCost;
+      final margin = sales > 0 ? (grossProfit / sales) * 100 : 0.0;
+      final targetPrice = unitCost > 0 ? unitCost / 0.70 : null;
+      final recommendation = unitCost <= 0
+          ? 'أدخل تكلفة الصنف أولاً لتحسين دقة التحليل.'
+          : margin < 10
+              ? 'هامش منخفض: راجع التكلفة والخصومات، وفكّر في رفع السعر تدريجياً.'
+              : margin < 25
+                  ? 'هامش متوسط: اختبر زيادة محدودة مع مراقبة حجم المبيعات.'
+                  : 'هامش جيد: حافظ على السعر وراقب استقرار الطلب.';
+      result.add({
+        'product_id': row['product_id'],
+        'name': row['name'],
+        'sold_quantity': quantity,
+        'net_sales': sales,
+        'average_sale_price': averagePrice,
+        'current_unit_cost': unitCost,
+        'estimated_cost': estimatedCost,
+        'gross_profit': grossProfit,
+        'margin_percent': margin,
+        'suggested_price': targetPrice,
+        'recommendation': recommendation,
+      });
+    }
+    result.sort((a,b) => ((b['gross_profit'] as num).toDouble())
+        .compareTo((a['gross_profit'] as num).toDouble()));
+    return result.take(limit).toList();
+  }
+
   Future<Map<String,dynamic>> advancedReport() async {
     final db = await database;
     final monthly = await db.rawQuery('''SELECT substr(date,1,7) AS month,
