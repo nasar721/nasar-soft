@@ -37,11 +37,17 @@ class _HomePageState extends State<HomePage> {
   Map<String,dynamic> stats={};
   List<Map<String,Object?>> products=[],parties=[],invoices=[],cashboxes=[],learningRules=[],accounts=[],integrityIssues=[];
   Map<String,dynamic> advanced={};
+  Map<String,List<Map<String,Object?>>> cashboxHistory={};
   bool loading=true;
   @override void initState(){super.initState();refresh();}
   Future<void> refresh() async {
     final s=await db.dashboard(), p=await db.rows('products',orderBy:'name'), a=await db.rows('parties',orderBy:'name'), i=await db.rows('invoices',orderBy:'date DESC'), boxes=await db.cashboxBalances(), rules=await db.learningRules(), ac=await db.accountsForCashbox(), report=await db.advancedReport(), issues=await db.journalIntegrityIssues();
-    if(!mounted)return; setState(() { stats=s; products=p; parties=a; invoices=i; cashboxes=boxes; learningRules=rules; accounts=ac; advanced=report; integrityIssues=issues; loading=false; });
+    final history=<String,List<Map<String,Object?>>>{};
+    for (final box in boxes) {
+      final boxId=box['id'].toString();
+      history[boxId]=await db.cashboxTransactions(boxId, limit: 15);
+    }
+    if(!mounted)return; setState(() { stats=s; products=p; parties=a; invoices=i; cashboxes=boxes; learningRules=rules; accounts=ac; advanced=report; integrityIssues=issues; cashboxHistory=history; loading=false; });
   }
   @override
   Widget build(BuildContext context) {
@@ -207,16 +213,36 @@ class _HomePageState extends State<HomePage> {
       const SizedBox(height: 10),
       if (cashboxes.isEmpty) const Text('لا توجد صناديق. أنشئ الصندوق الأول.'),
       for (final box in cashboxes)
-        Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [const Icon(Icons.account_balance_wallet, color: Color(0xff1457a6)), const SizedBox(width: 8), Expanded(child: Text('${box['name']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17))), Text('${box['currency_code']}')]),
-          const SizedBox(height: 8),
-          Text('الرصيد: ${money(box['balance'])}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [
+        Card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 4), child: Row(children: [
+            const Icon(Icons.account_balance_wallet, color: Color(0xff1457a6)),
+            const SizedBox(width: 8),
+            Expanded(child: Text('${box['name']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+            Text('${box['currency_code']}'),
+          ])),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('الرصيد: ${money(box['balance'])}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold))),
+          Padding(padding: const EdgeInsets.all(12), child: Wrap(spacing: 8, children: [
             OutlinedButton.icon(onPressed: () => cashboxMovement(box, 'IN'), icon: const Icon(Icons.call_received), label: const Text('إيداع')),
             OutlinedButton.icon(onPressed: () => cashboxMovement(box, 'OUT'), icon: const Icon(Icons.call_made), label: const Text('صرف')),
-          ]),
-        ]))),
+          ])),
+          ExpansionTile(
+            title: const Text('سجل الحركات'),
+            subtitle: Text('${(cashboxHistory[box['id'].toString()] ?? const []).length} حركة حديثة'),
+            children: [
+              if ((cashboxHistory[box['id'].toString()] ?? const []).isEmpty)
+                const Padding(padding: EdgeInsets.all(12), child: Text('لا توجد حركات مسجلة لهذا الصندوق.')),
+              for (final movement in (cashboxHistory[box['id'].toString()] ?? const []))
+                ListTile(
+                  dense: true,
+                  leading: Icon(movement['direction'] == 'IN' ? Icons.south_west : Icons.north_east,
+                    color: movement['direction'] == 'IN' ? Colors.green : Colors.deepOrange),
+                  title: Text('${movement['description'].toString().isEmpty ? 'حركة صندوق' : movement['description']}'),
+                  subtitle: Text('${movement['date']} • ${movement['account_name'] ?? 'حساب مقابل'}'),
+                  trailing: Text('${movement['direction'] == 'IN' ? '+' : '-'}${money(movement['amount'])}'),
+                ),
+            ],
+          ),
+        ])),
     ]),
   );
 
