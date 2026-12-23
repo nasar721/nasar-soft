@@ -3,6 +3,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { InventoryItem, Invoice, InvoiceItem, InvoiceReturn, Party, CompanySettings } from '../types.ts';
 import { ReturnRequestLine } from '../lib/returns.ts';
 import SalesReturns from './SalesReturns.tsx';
+import PurchaseReturns from './PurchaseReturns.tsx';
 import { 
   DocumentPlusIcon, ListBulletIcon, 
   TrashIcon, CheckCircleIcon, PlusIcon,
@@ -19,7 +20,8 @@ interface InvoiceModuleProps {
   parties: Party[];
   invoices: Invoice[];
   returns: InvoiceReturn[];
-  onCreateSaleReturn: (invoice: Invoice, lines: ReturnRequestLine[], settlement: 'CASH_REFUND' | 'CUSTOMER_CREDIT', notes?: string) => void;
+  onCreateSaleReturn: (invoice: Invoice, lines: ReturnRequestLine[], settlement: 'CASH_REFUND' | 'CUSTOMER_CREDIT', notes?: string) => boolean;
+  onCreatePurchaseReturn: (invoice: Invoice, lines: ReturnRequestLine[], settlement: 'CASH_RECEIVED' | 'SUPPLIER_CREDIT', notes?: string) => boolean;
   onSaveInvoice: (invoice: Invoice) => void;
   companySettings: CompanySettings;
   onUpdateSettings: (settings: CompanySettings) => void;
@@ -33,7 +35,7 @@ const THEME_COLORS = [
   { name: 'بنفسجي', hex: '#7c3aed' },
 ];
 
-export default function InvoiceModule({ inventory, parties, invoices, returns, onCreateSaleReturn, onSaveInvoice, companySettings, onUpdateSettings }: InvoiceModuleProps) {
+export default function InvoiceModule({ inventory, parties, invoices, returns, onCreateSaleReturn, onCreatePurchaseReturn, onSaveInvoice, companySettings, onUpdateSettings }: InvoiceModuleProps) {
   type ViewMode = 'list' | 'create' | 'detail' | 'template' | 'returns';
   const [view, setView] = useState<ViewMode>('list');
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
@@ -72,7 +74,16 @@ export default function InvoiceModule({ inventory, parties, invoices, returns, o
     return (
       <div className="space-y-5 pb-20">
         <button onClick={() => setView('list')} className="flex items-center gap-2 text-slate-500 font-bold"><ArrowRightIcon className="w-5 h-5" /> رجوع للفواتير</button>
-        <SalesReturns invoices={invoices} returns={returns} onCreateReturn={onCreateSaleReturn} />
+        <div className="space-y-8">
+          <section className="space-y-3">
+            <h3 className="text-lg font-black text-slate-800">مرتجعات المبيعات</h3>
+            <SalesReturns invoices={invoices} returns={returns} onCreateReturn={onCreateSaleReturn} />
+          </section>
+          <section className="space-y-3 border-t-4 border-slate-100 pt-8">
+            <h3 className="text-lg font-black text-slate-800">مرتجعات المشتريات</h3>
+            <PurchaseReturns invoices={invoices} returns={returns} inventory={inventory} onCreateReturn={onCreatePurchaseReturn} />
+          </section>
+        </div>
       </div>
     );
   }
@@ -155,7 +166,10 @@ export default function InvoiceModule({ inventory, parties, invoices, returns, o
             ...item,
             unitCostAtSale: inventory.find(product => product.id === item.productId)?.cost
           }))
-        : items,
+        : items.map(item => ({
+            ...item,
+            unitCostAtPurchase: (item.price * item.quantity - item.discount) / item.quantity
+          })),
       subtotal: totals.subtotal,
       tax: totals.totalTax,
       totalTax: totals.totalTax,

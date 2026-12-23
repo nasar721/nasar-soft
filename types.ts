@@ -79,6 +79,8 @@ export interface InvoiceItem {
   total: number;
   /** Historical unit cost captured when a sale is issued; absent on legacy invoices. */
   unitCostAtSale?: number;
+  /** Historical net unit cost captured when a purchase invoice is issued. */
+  unitCostAtPurchase?: number;
 }
 
 export interface InvoiceReturnItem {
@@ -91,6 +93,8 @@ export interface InvoiceReturnItem {
   taxAmount: number;
   total: number;
   unitCostAtSale: number;
+  /** Moving-average unit cost used to remove stock on a supplier return. */
+  unitCostAtReturn?: number;
   costTotal: number;
 }
 
