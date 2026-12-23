@@ -112,18 +112,38 @@ const Reports: React.FC<ReportsProps> = ({ lines, accounts, summary, companySett
           </div>
 
           <div className="pt-4 border-t border-white/10 print:border-slate-100 print:pt-2">
-            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-3 print:mb-1">الخصوم وحقوق الملكية</p>
-            <div className="flex justify-between py-1.5 print:py-1">
-              <span className="text-xs text-slate-300 print:text-slate-600">حقوق الملكية / رأس المال</span>
-              <span className="text-xs font-black tabular-nums">{(summary.netProfit).toLocaleString()}</span>
-            </div>
+            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-3 print:mb-1">الخصوم</p>
+            {summary.liabilities.map((item, i) => (
+              <div key={i} className="flex justify-between py-1.5 print:py-1">
+                <span className="text-xs text-slate-300 print:text-slate-600">{item.name}</span>
+                <span className="text-xs font-black tabular-nums">{item.balance.toLocaleString()}</span>
+              </div>
+            ))}
           </div>
 
-          <div className="pt-4 flex justify-between items-center border-t border-blue-500/30 print:border-slate-900 print:pt-2">
-            <span className="text-xs font-black text-blue-400 print:text-slate-900">إجمالي المركز المالي</span>
-            <span className="text-lg font-black tabular-nums text-white print:text-slate-900">
-              {summary.assets.reduce((sum, a) => sum + a.balance, 0).toLocaleString()}
-            </span>
+          <div className="pt-4 border-t border-white/10 print:border-slate-100 print:pt-2">
+            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-3 print:mb-1">حقوق الملكية</p>
+            {summary.equity.map((item, i) => (
+              <div key={i} className="flex justify-between py-1.5 print:py-1">
+                <span className="text-xs text-slate-300 print:text-slate-600">{item.name}</span>
+                <span className="text-xs font-black tabular-nums">{item.balance.toLocaleString()}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="pt-4 border-t border-blue-500/30 print:border-slate-900 print:pt-2 space-y-2">
+            <div className="flex justify-between items-center">
+              <span className="text-xs font-black text-blue-400 print:text-slate-900">إجمالي الأصول</span>
+              <span className="text-lg font-black tabular-nums text-white print:text-slate-900">
+                {summary.assets.reduce((sum, a) => sum + a.balance, 0).toLocaleString()}
+              </span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-xs font-black text-blue-400 print:text-slate-900">إجمالي الخصوم وحقوق الملكية</span>
+              <span className="text-lg font-black tabular-nums text-white print:text-slate-900">
+                {[...summary.liabilities, ...summary.equity].reduce((sum, item) => sum + item.balance, 0).toLocaleString()}
+              </span>
+            </div>
           </div>
         </div>
       </div>
