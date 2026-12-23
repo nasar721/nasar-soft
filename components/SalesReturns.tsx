@@ -10,9 +10,10 @@ interface SalesReturnsProps {
     lines: ReturnRequestLine[],
     settlement: 'CASH_REFUND' | 'CUSTOMER_CREDIT',
     notes?: string
-  ) => void;
+  ) => boolean;
 }
 
+const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const money = (value: number) => value.toLocaleString('ar', { maximumFractionDigits: 2 });
 
 export default function SalesReturns({ invoices, returns, onCreateReturn }: SalesReturnsProps) {
@@ -38,7 +39,7 @@ export default function SalesReturns({ invoices, returns, onCreateReturn }: Sale
       const item = invoice.items.find(row => row.productId === line.productId);
       if (!item) return sum;
       const ratio = line.quantity / item.quantity;
-      return sum + item.price * line.quantity - item.discount * ratio + item.taxAmount * ratio;
+      return sum + round2(item.price * line.quantity) - round2(item.discount * ratio) + round2(item.taxAmount * ratio);
     }, 0);
   }, [invoice, requestedLines]);
 
@@ -58,7 +59,8 @@ export default function SalesReturns({ invoices, returns, onCreateReturn }: Sale
 
   const submit = () => {
     if (!invoice || requestedLines.length === 0 || duplicateProducts || hasLegacyCost) return;
-    onCreateReturn(invoice, requestedLines, settlement, notes.trim() || undefined);
+    const saved = onCreateReturn(invoice, requestedLines, settlement, notes.trim() || undefined);
+    if (!saved) return;
     setQuantities({});
     setNotes('');
     setInvoiceId('');
