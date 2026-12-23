@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { Account, JournalHeader, JournalLine, Summary, TransactionType, Transaction, InventoryItem, Employee, Invoice, InvoiceReturn, Party, CompanySettings } from './types.ts';
+import { buildInvoiceReturn, ReturnRequestLine } from './lib/returns.ts';
 import Dashboard from './components/Dashboard.tsx';
 import TransactionForm from './components/TransactionForm.tsx';
 import TransactionList from './components/TransactionList.tsx';
@@ -268,6 +269,130 @@ const App: React.FC = () => {
     setActiveTab('transactions');
   };
 
+  const handleCreateSaleReturn = (
+    sourceInvoice: Invoice,
+    requestedLines: ReturnRequestLine[],
+    settlement: 'CASH_REFUND' | 'CUSTOMER_CREDIT',
+    notes?: string
+  ): boolean => {
+    try {
+      const invoice = invoices.find(row => row.id === sourceInvoice.id);
+      if (!invoice || invoice.type !== 'SALE') throw new Error('فاتورة المبيعات الأصلية غير موجودة.');
+      if (new Set(invoice.items.map(item => item.productId)).size !== invoice.items.length) {
+        throw new Error('الفاتورة تحتوي على صنف مكرر في عدة أسطر؛ لا يمكن ترحيل مرتجعها بأمان حالياً.');
+      }
+      if (!invoice.partyId || !parties.some(p => p.id === invoice.partyId && p.type === 'CUSTOMER')) {
+        throw new Error('لا يوجد حساب عميل صالح مرتبط بالفاتورة؛ أوقفنا الترحيل لحماية أرصدة الأطراف.');
+      }
+      if (!Number.isFinite(invoice.paidAmount) || invoice.paidAmount < 0 ||
+          !Number.isFinite(invoice.balanceAmount) || invoice.balanceAmount < 0) {
+        throw new Error('قيم المدفوع والمتبقي في الفاتورة الأصلية غير صالحة.');
+      }
+      const returnDoc = buildInvoiceReturn({
+        invoice,
+        priorReturns: returns,
+        lines: requestedLines,
+        settlement,
+        notes
+      });
+      if (returns.some(row => row.id === returnDoc.id)) {
+        throw new Error('تم إنشاء رقم مطابق لمرتجع سابق. أعد المحاولة.');
+      }
+      const previouslySettled = returns
+        .filter(row => row.originalInvoiceId === invoice.id && row.settlement === settlement)
+        .reduce((sum, row) => sum + row.total, 0);
+      const settlementLimit = settlement === 'CASH_REFUND' ? invoice.paidAmount : invoice.balanceAmount;
+      if (returnDoc.total > Math.max(0, settlementLimit - previouslySettled) + 0.005) {
+        throw new Error(settlement === 'CASH_REFUND'
+          ? 'قيمة الرد النقدي تتجاوز الجزء المدفوع المتبقي من الفاتورة الأصلية.'
+          : 'قيمة تخفيض الذمة تتجاوز الرصيد الآجل المتبقي من الفاتورة الأصلية.');
+      }
+
+      const netRevenue = returnDoc.subtotal - returnDoc.totalDiscount;
+      const returnedCost = returnDoc.items.reduce((sum, item) => sum + item.costTotal, 0);
+      if (!Number.isFinite(returnDoc.total) || returnDoc.total <= 0 ||
+          !Number.isFinite(netRevenue) || netRevenue < 0 ||
+          !Number.isFinite(returnDoc.totalTax) || returnDoc.totalTax < 0 ||
+          !Number.isFinite(returnedCost) || returnedCost < 0) {
+        throw new Error('تحتوي بيانات المرتجع على قيمة مالية غير صالحة.');
+      }
+      const headerId = 'h_return_' + returnDoc.id;
+      const header: JournalHeader = {
+        id: headerId,
+        date: returnDoc.date,
+        description: 'مرتجع مبيعات #' + returnDoc.number + ' — الفاتورة #' + invoice.number,
+        txType: 'SALE_RETURN',
+        partyId: invoice.partyId,
+        invoiceId: invoice.id
+      };
+      const journal: JournalLine[] = [];
+      if (netRevenue > 0) journal.push({
+        id: headerId + '_sales', headerId, accountId: 'acc_sales',
+        debit: netRevenue, credit: 0, note: 'عكس صافي إيراد المبيعات'
+      });
+      if (returnDoc.totalTax > 0) journal.push({
+        id: headerId + '_vat', headerId, accountId: 'acc_vat_out',
+        debit: returnDoc.totalTax, credit: 0, note: 'عكس ضريبة المخرجات'
+      });
+      journal.push({
+        id: headerId + '_settlement', headerId,
+        accountId: settlement === 'CASH_REFUND' ? 'acc_cash' : 'acc_receivable',
+        debit: 0, credit: returnDoc.total,
+        note: settlement === 'CASH_REFUND' ? 'رد نقدي للعميل' : 'تخفيض ذمة العميل'
+      });
+      if (returnedCost > 0) {
+        journal.push({
+          id: headerId + '_inventory', headerId, accountId: 'acc_inventory',
+          debit: returnedCost, credit: 0, note: 'إعادة تكلفة الأصناف المرتجعة للمخزون'
+        });
+        journal.push({
+          id: headerId + '_cogs', headerId, accountId: 'acc_cost_sales',
+          debit: 0, credit: returnedCost, note: 'عكس تكلفة البضاعة المباعة'
+        });
+      }
+      const debitTotal = journal.reduce((sum, line) => sum + line.debit, 0);
+      const creditTotal = journal.reduce((sum, line) => sum + line.credit, 0);
+      if (!journal.every(line => accounts.some(account => account.id === line.accountId)) ||
+          !Number.isFinite(debitTotal) || !Number.isFinite(creditTotal) ||
+          Math.abs(debitTotal - creditTotal) > 0.005) {
+        throw new Error('تعذر إثبات توازن القيد المحاسبي؛ لم يتم ترحيل المرتجع.');
+      }
+      if (returnDoc.items.some(item => !inventory.some(product => product.id === item.productId))) {
+        throw new Error('يوجد صنف مرتجع لم يعد موجوداً في المخزون؛ لم يتم ترحيل المرتجع.');
+      }
+      const updatedInventory = inventory.map(product => {
+        const returnedItems = returnDoc.items.filter(item => item.productId === product.id);
+        if (returnedItems.length === 0) return product;
+        if (!Number.isFinite(product.quantity) || product.quantity < 0 ||
+            !Number.isFinite(product.cost) || product.cost < 0) {
+          throw new Error('رصيد أو تكلفة المخزون غير صالح للصنف ' + product.name + '.');
+        }
+        const addedQuantity = returnedItems.reduce((sum, item) => sum + item.quantity, 0);
+        const addedCost = returnedItems.reduce((sum, item) => sum + item.costTotal, 0);
+        const nextQuantity = product.quantity + addedQuantity;
+        if (!Number.isFinite(nextQuantity) || nextQuantity <= 0) {
+          throw new Error('تعذر تحديث كمية المخزون للصنف ' + product.name + '.');
+        }
+        return {
+          ...product,
+          quantity: nextQuantity,
+          cost: (product.quantity * product.cost + addedCost) / nextQuantity
+        };
+      });
+
+      // Complete validation before queueing the related app-state updates.
+      setHeaders(prev => [header, ...prev]);
+      setLines(prev => [...prev, ...journal]);
+      setInventory(updatedInventory);
+      setReturns(prev => [returnDoc, ...prev]);
+      alert('تم تسجيل مرتجع المبيعات ' + returnDoc.number + ' بقيمة ' + returnDoc.total.toLocaleString() + '.');
+      return true;
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'تعذر تسجيل المرتجع.');
+      return false;
+    }
+  };
+
   const handleAddItemToWarehouse = (item: Omit<InventoryItem, 'id'>, supplierId?: string) => {
     const itemId = `item_${Date.now()}`;
     const newItem: InventoryItem = { ...item, id: itemId };
@@ -341,7 +466,9 @@ const App: React.FC = () => {
           <InvoiceModule 
             inventory={inventory} 
             parties={parties} 
-            invoices={invoices} 
+            invoices={invoices}
+            returns={returns}
+            onCreateSaleReturn={handleCreateSaleReturn}
             onSaveInvoice={handleCreateInvoice} 
             companySettings={companySettings} 
             onUpdateSettings={setCompanySettings}

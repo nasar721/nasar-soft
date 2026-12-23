@@ -1,6 +1,8 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { InventoryItem, Invoice, InvoiceItem, Party, CompanySettings } from '../types.ts';
+import { InventoryItem, Invoice, InvoiceItem, InvoiceReturn, Party, CompanySettings } from '../types.ts';
+import { ReturnRequestLine } from '../lib/returns.ts';
+import SalesReturns from './SalesReturns.tsx';
 import { 
   DocumentPlusIcon, ListBulletIcon, 
   TrashIcon, CheckCircleIcon, PlusIcon,
@@ -16,6 +18,8 @@ interface InvoiceModuleProps {
   inventory: InventoryItem[];
   parties: Party[];
   invoices: Invoice[];
+  returns: InvoiceReturn[];
+  onCreateSaleReturn: (invoice: Invoice, lines: ReturnRequestLine[], settlement: 'CASH_REFUND' | 'CUSTOMER_CREDIT', notes?: string) => void;
   onSaveInvoice: (invoice: Invoice) => void;
   companySettings: CompanySettings;
   onUpdateSettings: (settings: CompanySettings) => void;
@@ -29,8 +33,8 @@ const THEME_COLORS = [
   { name: 'بنفسجي', hex: '#7c3aed' },
 ];
 
-export default function InvoiceModule({ inventory, parties, invoices, onSaveInvoice, companySettings, onUpdateSettings }: InvoiceModuleProps) {
-  type ViewMode = 'list' | 'create' | 'detail' | 'template';
+export default function InvoiceModule({ inventory, parties, invoices, returns, onCreateSaleReturn, onSaveInvoice, companySettings, onUpdateSettings }: InvoiceModuleProps) {
+  type ViewMode = 'list' | 'create' | 'detail' | 'template' | 'returns';
   const [view, setView] = useState<ViewMode>('list');
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
 
@@ -63,6 +67,16 @@ export default function InvoiceModule({ inventory, parties, invoices, onSaveInvo
   useEffect(() => {
     setPaidAmount(totals.total.toString());
   }, [totals.total]);
+
+  if (view === 'returns') {
+    return (
+      <div className="space-y-5 pb-20">
+        <button onClick={() => setView('list')} className="flex items-center gap-2 text-slate-500 font-bold"><ArrowRightIcon className="w-5 h-5" /> رجوع للفواتير</button>
+        <SalesReturns invoices={invoices} returns={returns} onCreateReturn={onCreateSaleReturn} />
+      </div>
+    );
+  }
+
 
   const handleAddItem = () => {
     const product = inventory.find(p => p.id === selectedProductId);
@@ -429,6 +443,12 @@ export default function InvoiceModule({ inventory, parties, invoices, onSaveInvo
           className={`flex-1 py-4 rounded-2xl text-[10px] font-black transition-all flex flex-col items-center justify-center gap-1 ${view === 'create' ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-400'}`}
         >
           <DocumentPlusIcon className="w-4 h-4" /> <span>جديدة</span>
+        </button>
+        <button
+          onClick={() => setView('returns')}
+          className="flex-1 py-4 rounded-2xl text-[10px] font-black transition-all flex flex-col items-center justify-center gap-1 text-slate-400"
+        >
+          <ReceiptPercentIcon className="w-4 h-4" /> <span>المرتجعات</span>
         </button>
         <button 
           onClick={() => setView('template')}
