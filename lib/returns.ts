@@ -60,7 +60,7 @@ export function buildInvoiceReturn(input: BuildInvoiceReturnInput): InvoiceRetur
     }
 
     const ratio = quantity / original.quantity;
-    const unitCostAtSale = invoice.type === 'SALE' ? original.unitCostAtSale : original.price;
+    const unitCostAtSale = invoice.type === 'SALE' ? original.unitCostAtSale : original.unitCostAtPurchase;
     if (!Number.isFinite(unitCostAtSale) || unitCostAtSale < 0) {
       throw new Error('لا يمكن إرجاع الصنف ' + original.name + ': لا تتوفر تكلفة تاريخية موثوقة لهذه الفاتورة القديمة.');
     }
