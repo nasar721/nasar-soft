@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { ArrowDownTrayIcon, ArrowUpTrayIcon, ShieldCheckIcon, DocumentTextIcon } from '@heroicons/react/24/outline';
-import { CompanySettings, Employee, InventoryItem, Invoice, JournalHeader, JournalLine, Party } from '../types.ts';
+import { CompanySettings, Employee, InventoryItem, Invoice, InvoiceReturn, JournalHeader, JournalLine, Party } from '../types.ts';
 
 type BackupPayload = {
   app: 'Nasser Soft';
@@ -13,6 +13,7 @@ type BackupPayload = {
     employees: Employee[];
     parties: Party[];
     invoices: Invoice[];
+    returns: InvoiceReturn[];
     companySettings: CompanySettings;
   };
 };
@@ -27,7 +28,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isArray = (value: unknown): value is unknown[] => Array.isArray(value);
 
 const BackupRestore: React.FC<BackupRestoreProps> = ({
-  headers, lines, inventory, employees, parties, invoices, companySettings, onRestore
+  headers, lines, inventory, employees, parties, invoices, returns, companySettings, onRestore
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState('');
@@ -38,7 +39,7 @@ const BackupRestore: React.FC<BackupRestoreProps> = ({
       app: 'Nasser Soft',
       schemaVersion: 1,
       exportedAt: new Date().toISOString(),
-      data: { headers, lines, inventory, employees, parties, invoices, companySettings }
+      data: { headers, lines, inventory, employees, parties, invoices, returns, companySettings }
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -107,6 +108,25 @@ const BackupRestore: React.FC<BackupRestoreProps> = ({
         (row.type === 'CUSTOMER' || row.type === 'SUPPLIER') &&
         finiteNumber(row.initialBalance)
       );
+      const returnsValid = !Array.isArray(data.returns) || rows('returns').every(row =>
+        hasFields(row, ['id', 'number', 'originalInvoiceId', 'originalInvoiceNumber', 'type', 'date', 'items', 'subtotal', 'totalDiscount', 'totalTax', 'total', 'settlement']) &&
+        nonEmptyString(row.id) && nonEmptyString(row.number) &&
+        nonEmptyString(row.originalInvoiceId) && nonEmptyString(row.originalInvoiceNumber) &&
+        nonEmptyString(row.date) &&
+        (row.type === 'SALE_RETURN' || row.type === 'SUPPLY_RETURN') &&
+        ['CASH_REFUND', 'CUSTOMER_CREDIT', 'CASH_RECEIVED', 'SUPPLIER_CREDIT'].includes(String(row.settlement)) &&
+        Array.isArray(row.items) && row.items.length > 0 && row.items.every(item =>
+          hasFields(item, ['productId', 'name', 'quantity', 'unitPrice', 'subtotal', 'discount', 'taxAmount', 'total', 'unitCostAtSale', 'costTotal']) &&
+          nonEmptyString(item.productId) && nonEmptyString(item.name) &&
+          finiteNumber(item.quantity) && item.quantity > 0 &&
+          ['unitPrice', 'subtotal', 'discount', 'taxAmount', 'total', 'unitCostAtSale', 'costTotal'].every(key => finiteNumber(item[key]) && Number(item[key]) >= 0)
+        ) &&
+        ['subtotal', 'totalDiscount', 'totalTax', 'total'].every(key => finiteNumber(row[key]) && Number(row[key]) >= 0)
+      );
+      const invoiceIds = new Set(rows('invoices').map(row => isRecord(row) ? row.id : undefined));
+      const returnsReferenceValid = !Array.isArray(data.returns) || rows('returns').every(row =>
+        isRecord(row) && invoiceIds.has(row.originalInvoiceId)
+      );
       const invoicesValid = rows('invoices').every(row =>
         hasFields(row, ['id', 'number', 'type', 'date', 'items', 'total']) &&
         nonEmptyString(row.id) && nonEmptyString(row.number) && nonEmptyString(row.date) &&
@@ -129,8 +149,9 @@ const BackupRestore: React.FC<BackupRestoreProps> = ({
         typeof settings.showAddress === 'boolean';
       if (
         !headersValid || !linesValid || !inventoryValid || !employeesValid ||
-        !partiesValid || !invoicesValid || !settingsValid ||
-        ['headers', 'lines', 'inventory', 'employees', 'parties', 'invoices'].some(key => !uniqueIds(key))
+        !partiesValid || !invoicesValid || !returnsValid || !returnsReferenceValid || !settingsValid ||
+        ['headers', 'lines', 'inventory', 'employees', 'parties', 'invoices'].some(key => !uniqueIds(key)) ||
+        (Array.isArray(data.returns) && !uniqueIds('returns'))
       ) throw new Error('النسخة تحتوي على حقول ناقصة أو قيم غير صالحة أو مراجع غير متطابقة؛ لم يتم تغيير أي بيانات.');
       if (!window.confirm('سيتم استبدال البيانات الحالية ببيانات النسخة المختارة. يُفضّل تنزيل نسخة من بياناتك الحالية أولاً. هل تريد المتابعة؟')) return;
       onRestore({
@@ -140,6 +161,7 @@ const BackupRestore: React.FC<BackupRestoreProps> = ({
         employees: data.employees as Employee[],
         parties: data.parties as Party[],
         invoices: data.invoices as Invoice[],
+        returns: Array.isArray(data.returns) ? data.returns as InvoiceReturn[] : [],
         companySettings: data.companySettings as CompanySettings
       });
       setMessage('تم استيراد النسخة. أعد تحميل الصفحة إذا لم تظهر البيانات فوراً.');
