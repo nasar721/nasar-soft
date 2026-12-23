@@ -93,6 +93,8 @@ export interface InvoiceReturnItem {
   taxAmount: number;
   total: number;
   unitCostAtSale: number;
+  /** Moving-average unit cost used to remove stock on a supplier return. */
+  unitCostAtReturn?: number;
   costTotal: number;
 }
 

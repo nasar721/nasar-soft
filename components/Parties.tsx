@@ -77,30 +77,36 @@ export default function Parties({ parties, lines, headers, onAdd, onUpdate, onDe
   };
 
   const getPartyStats = (partyId: string, initialBalance: number, type: 'CUSTOMER' | 'SUPPLIER') => {
-    const partyHeaders = headers.filter(h => h.partyId === partyId);
-    let totalDebit = 0;
-    let totalCredit = 0;
-
-    const transactionList = partyHeaders.map(h => {
-      const partyLines = lines.filter(l => l.headerId === h.id);
-      let debit = 0;
-      let credit = 0;
-      partyLines.forEach(l => {
-        debit += l.debit;
-        credit += l.credit;
+    // Only the party control account affects its receivable/payable balance.
+    // Cash, sales, inventory, VAT and COGS lines are deliberately excluded.
+    const controlAccountId = type === 'CUSTOMER' ? 'acc_receivable' : 'acc_payable';
+    const transactionList = headers
+      .filter(header => header.partyId === partyId)
+      .flatMap(header => {
+        const controlLines = lines.filter(line =>
+          line.headerId === header.id && line.accountId === controlAccountId
+        );
+        if (controlLines.length === 0) return [];
+        const debit = controlLines.reduce((sum, line) => sum + line.debit, 0);
+        const credit = controlLines.reduce((sum, line) => sum + line.credit, 0);
+        if (![debit, credit].every(Number.isFinite)) return [];
+        return [{ ...header, debit, credit }];
+      })
+      .sort((a, b) => {
+        const dateOrder = new Date(a.date).getTime() - new Date(b.date).getTime();
+        return dateOrder || a.id.localeCompare(b.id);
       });
-      totalDebit += debit;
-      totalCredit += credit;
-      return { ...h, debit, credit };
+
+    let runningBalance = Number.isFinite(initialBalance) ? initialBalance : 0;
+    const transactions = transactionList.map(row => {
+      const movement = type === 'CUSTOMER'
+        ? row.debit - row.credit
+        : row.credit - row.debit;
+      runningBalance += movement;
+      return { ...row, balanceAfter: runningBalance };
     });
 
-    // Customer: Bal = Init + Debit (Sales) - Credit (Payments)
-    // Supplier: Bal = Init + Credit (Purchases) - Debit (Payments)
-    const currentBalance = type === 'CUSTOMER' 
-      ? initialBalance + (totalDebit - totalCredit)
-      : initialBalance + (totalCredit - totalDebit);
-
-    return { balance: currentBalance, transactions: transactionList };
+    return { balance: runningBalance, transactions };
   };
 
   const filteredParties = useMemo(() => {
@@ -287,27 +293,42 @@ export default function Parties({ parties, lines, headers, onAdd, onUpdate, onDe
                     <span className="text-[9px] font-black text-slate-300">افتتاحي: {p.initialBalance.toLocaleString()}</span>
                   </div>
                   
-                  {stats.transactions.length === 0 ? (
-                    <p className="text-xs font-bold text-slate-300 text-center py-4">لا توجد عمليات مسجلة</p>
-                  ) : (
-                    <div className="space-y-2">
-                      <div className="grid grid-cols-12 gap-2 px-2 text-[8px] font-black text-slate-300 uppercase">
-                        <div className="col-span-5">البيان</div>
-                        <div className="col-span-3 text-center">مدين</div>
-                        <div className="col-span-3 text-center">دائن</div>
-                      </div>
-                      {stats.transactions.map(t => (
-                        <div key={t.id} className="grid grid-cols-12 gap-2 bg-white p-3 rounded-xl border border-slate-200 items-center">
-                          <div className="col-span-5">
-                            <p className="text-[10px] font-black text-slate-700 truncate">{t.description}</p>
-                            <p className="text-[8px] text-slate-400 font-bold">{new Date(t.date).toLocaleDateString('ar-EG')}</p>
-                          </div>
-                          <div className="col-span-3 text-center text-[10px] font-black text-rose-500">{t.debit > 0 ? t.debit.toLocaleString() : '-'}</div>
-                          <div className="col-span-3 text-center text-[10px] font-black text-emerald-600">{t.credit > 0 ? t.credit.toLocaleString() : '-'}</div>
-                        </div>
-                      ))}
+                  <p className="text-[9px] text-slate-400 mb-3">الحركات أدناه من حساب الذمم المرتبط بالطرف فقط؛ لا تُجمع أسطر النقد أو المبيعات أو المخزون معها.</p>
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-12 gap-2 px-2 text-[8px] font-black text-slate-300 uppercase">
+                      <div className="col-span-4">البيان</div>
+                      <div className="col-span-2 text-center">مدين</div>
+                      <div className="col-span-2 text-center">دائن</div>
+                      <div className="col-span-4 text-center">الرصيد الجاري</div>
                     </div>
-                  )}
+                    <div className="grid grid-cols-12 gap-2 bg-blue-50 p-3 rounded-xl border border-blue-100 items-center">
+                      <div className="col-span-4">
+                        <p className="text-[10px] font-black text-blue-800">رصيد افتتاحي</p>
+                        <p className="text-[8px] text-blue-500">قبل الحركات المسجلة</p>
+                      </div>
+                      <div className="col-span-2 text-center text-[10px] text-slate-400">-</div>
+                      <div className="col-span-2 text-center text-[10px] text-slate-400">-</div>
+                      <div className="col-span-4 text-center text-[10px] font-black text-blue-800">{p.initialBalance.toLocaleString()}</div>
+                    </div>
+                    {stats.transactions.map(t => (
+                      <div key={t.id} className="grid grid-cols-12 gap-2 bg-white p-3 rounded-xl border border-slate-200 items-center">
+                        <div className="col-span-4 min-w-0">
+                          <p className="text-[10px] font-black text-slate-700 truncate">{t.description}</p>
+                          <p className="text-[8px] text-slate-400 font-bold">{new Date(t.date).toLocaleDateString('ar-EG')}</p>
+                        </div>
+                        <div className="col-span-2 text-center text-[10px] font-black text-rose-500">{t.debit > 0 ? t.debit.toLocaleString() : '-'}</div>
+                        <div className="col-span-2 text-center text-[10px] font-black text-emerald-600">{t.credit > 0 ? t.credit.toLocaleString() : '-'}</div>
+                        <div className="col-span-4 text-center text-[10px] font-black text-slate-700">{t.balanceAfter.toLocaleString()}</div>
+                      </div>
+                    ))}
+                    {stats.transactions.length === 0 && (
+                      <p className="text-xs font-bold text-slate-300 text-center py-4">لا توجد حركات على حساب الذمم المرتبط بهذا الطرف.</p>
+                    )}
+                    <div className="flex justify-between bg-slate-900 text-white p-4 rounded-xl text-xs font-black">
+                      <span>الرصيد الختامي</span>
+                      <span className="tabular-nums">{stats.balance.toLocaleString()}</span>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
