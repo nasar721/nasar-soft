@@ -123,7 +123,8 @@ void main() {
     final restoredRow = restored.singleWhere(
       (row) => row['product_id'] == 'test_product_warehouse',
     );
-    expect((restoredRow['quantity'] as num).toDouble(), 4);
+    // The restored balance includes the sale (−2) and supply (+3) after the transfer.
+    expect((restoredRow['quantity'] as num).toDouble(), 5);
 
     await sql.close();
   });
