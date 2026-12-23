@@ -274,7 +274,7 @@ const App: React.FC = () => {
     requestedLines: ReturnRequestLine[],
     settlement: 'CASH_REFUND' | 'CUSTOMER_CREDIT',
     notes?: string
-  ) => {
+  ): boolean => {
     try {
       const invoice = invoices.find(row => row.id === sourceInvoice.id);
       if (!invoice || invoice.type !== 'SALE') throw new Error('فاتورة المبيعات الأصلية غير موجودة.');
@@ -372,8 +372,10 @@ const App: React.FC = () => {
       setInventory(updatedInventory);
       setReturns(prev => [returnDoc, ...prev]);
       alert('تم تسجيل مرتجع المبيعات ' + returnDoc.number + ' بقيمة ' + returnDoc.total.toLocaleString() + '.');
+      return true;
     } catch (error) {
       alert(error instanceof Error ? error.message : 'تعذر تسجيل المرتجع.');
+      return false;
     }
   };
 
