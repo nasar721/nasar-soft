@@ -41,15 +41,15 @@ const Reports: React.FC<ReportsProps> = ({ lines, headers, returns, accounts, su
       );
       const expected = new Map<string, number>();
       const addExpected = (accountId: string, amount: number) => {
-        if (amount > 0) expected.set(accountId, (expected.get(accountId) ?? 0) + amount);
+        if (Math.abs(amount) > 0.000001) expected.set(accountId, (expected.get(accountId) ?? 0) + amount);
       };
       const returnedCost = doc.items.reduce((sum, item) => sum + item.costTotal, 0);
       if (doc.type === 'SALE_RETURN') {
         addExpected('acc_sales', doc.subtotal - doc.totalDiscount);
         addExpected('acc_vat_out', doc.totalTax);
-        addExpected(doc.settlement === 'CASH_REFUND' ? 'acc_cash' : 'acc_receivable', doc.total);
+        addExpected(doc.settlement === 'CASH_REFUND' ? 'acc_cash' : 'acc_receivable', -doc.total);
         addExpected('acc_inventory', returnedCost);
-        addExpected('acc_cost_sales', returnedCost);
+        addExpected('acc_cost_sales', -returnedCost);
       } else {
         addExpected(doc.settlement === 'CASH_RECEIVED' ? 'acc_cash' : 'acc_payable', doc.total);
         addExpected('acc_inventory', -returnedCost);
@@ -57,7 +57,7 @@ const Reports: React.FC<ReportsProps> = ({ lines, headers, returns, accounts, su
       }
       const actual = new Map<string, number>();
       journalLines.forEach(row => {
-        const signed = doc.type === 'SALE_RETURN' ? row.debit - row.credit : row.debit - row.credit;
+        const signed = row.debit - row.credit;
         actual.set(row.accountId, (actual.get(row.accountId) ?? 0) + signed);
       });
       const expectedKeys = [...expected.keys()];
