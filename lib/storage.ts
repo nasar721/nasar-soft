@@ -1,5 +1,5 @@
 import {
-  CompanySettings, Employee, InventoryItem, Invoice, JournalHeader, JournalLine, Party
+  CompanySettings, Employee, InventoryItem, Invoice, InvoiceReturn, JournalHeader, JournalLine, Party
 } from '../types.ts';
 
 export interface AppData {
@@ -9,6 +9,7 @@ export interface AppData {
   employees: Employee[];
   parties: Party[];
   invoices: Invoice[];
+  returns: InvoiceReturn[];
   companySettings: CompanySettings;
 }
 
@@ -25,6 +26,7 @@ const LEGACY_KEYS: Record<keyof AppData, string> = {
   employees: 'acc_employees',
   parties: 'acc_parties',
   invoices: 'acc_invoices',
+  returns: 'acc_returns',
   companySettings: 'acc_settings'
 };
 
