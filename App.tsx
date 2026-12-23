@@ -278,6 +278,9 @@ const App: React.FC = () => {
     try {
       const invoice = invoices.find(row => row.id === sourceInvoice.id);
       if (!invoice || invoice.type !== 'SALE') throw new Error('فاتورة المبيعات الأصلية غير موجودة.');
+      if (new Set(invoice.items.map(item => item.productId)).size !== invoice.items.length) {
+        throw new Error('الفاتورة تحتوي على صنف مكرر في عدة أسطر؛ لا يمكن ترحيل مرتجعها بأمان حالياً.');
+      }
       if (!invoice.partyId || !parties.some(p => p.id === invoice.partyId && p.type === 'CUSTOMER')) {
         throw new Error('لا يوجد حساب عميل صالح مرتبط بالفاتورة؛ أوقفنا الترحيل لحماية أرصدة الأطراف.');
       }
