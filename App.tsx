@@ -160,39 +160,83 @@ const App: React.FC = () => {
   }, [lines, accounts, parties, headers]);
 
   const handleCreateInvoice = (newInvoice: Invoice) => {
-    if (!Number.isFinite(newInvoice.total) || newInvoice.total <= 0) {
-      alert('لا يمكن حفظ فاتورة بإجمالي غير صالح.');
+    const moneyTolerance = 0.01;
+    const closeEnough = (a: number, b: number) => Math.abs(a - b) <= moneyTolerance;
+    const existingInvoice = invoices.some(invoice => invoice.id === newInvoice.id || invoice.number === newInvoice.number);
+    if (existingInvoice || headers.some(header => header.invoiceId === newInvoice.id)) {
+      alert('هذه الفاتورة مسجلة مسبقاً، ولم يتم إنشاء قيد مكرر.');
       return;
     }
-    if (!Number.isFinite(newInvoice.paidAmount) || newInvoice.paidAmount < 0 || newInvoice.paidAmount > newInvoice.total) {
-      alert('المبلغ المدفوع يجب أن يكون بين صفر وإجمالي الفاتورة.');
+
+    if (!newInvoice.id || !newInvoice.number || !Array.isArray(newInvoice.items) || newInvoice.items.length === 0 ||
+        !['SALE', 'SUPPLY'].includes(newInvoice.type)) {
+      alert('بيانات الفاتورة غير مكتملة.');
       return;
     }
-    if (newInvoice.type === 'SALE') {
-      const insufficient = newInvoice.items.find(item => {
-        const product = inventory.find(row => row.id === item.productId);
-        return !product || !Number.isFinite(item.quantity) || item.quantity <= 0 || product.quantity < item.quantity;
-      });
-      if (insufficient) {
-        const product = inventory.find(row => row.id === insufficient.productId);
-        alert(product ? `الكمية المتاحة من ${product.name} هي ${product.quantity} فقط.` : 'يوجد منتج غير موجود في المخزون.');
+
+    const numericTotals = [newInvoice.subtotal, newInvoice.totalDiscount, newInvoice.totalTax, newInvoice.total, newInvoice.paidAmount];
+    if (numericTotals.some(value => !Number.isFinite(value) || value < 0) ||
+        newInvoice.total <= 0 || newInvoice.paidAmount > newInvoice.total ||
+        newInvoice.totalDiscount > newInvoice.subtotal ||
+        !closeEnough(newInvoice.tax, newInvoice.totalTax) ||
+        !closeEnough(newInvoice.total, newInvoice.subtotal - newInvoice.totalDiscount + newInvoice.totalTax)) {
+      alert('إجماليات الفاتورة أو المبلغ المدفوع غير متطابقة. راجع الخصم والضريبة والإجمالي.');
+      return;
+    }
+
+    const calculatedSubtotal = newInvoice.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+    const calculatedDiscount = newInvoice.items.reduce((sum, item) => sum + item.discount, 0);
+    const calculatedTax = newInvoice.items.reduce((sum, item) => sum + item.taxAmount, 0);
+    const invalidItem = newInvoice.items.find(item =>
+      !item.productId || !Number.isFinite(item.quantity) || item.quantity <= 0 ||
+      !Number.isFinite(item.price) || item.price < 0 ||
+      !Number.isFinite(item.discount) || item.discount < 0 || item.discount > item.price * item.quantity ||
+      !Number.isFinite(item.taxAmount) || item.taxAmount < 0 ||
+      !Number.isFinite(item.taxRate) || item.taxRate < 0 ||
+      !Number.isFinite(item.total) || item.total < 0 ||
+      !closeEnough(item.total, item.price * item.quantity - item.discount + item.taxAmount)
+    );
+    if (invalidItem || !closeEnough(calculatedSubtotal, newInvoice.subtotal) ||
+        !closeEnough(calculatedDiscount, newInvoice.totalDiscount) ||
+        !closeEnough(calculatedTax, newInvoice.totalTax)) {
+      alert('يوجد صنف بقيمة غير صحيحة أو أن تفاصيل الأصناف لا تطابق إجمالي الفاتورة.');
+      return;
+    }
+
+    const quantitiesByProduct = new Map<string, number>();
+    newInvoice.items.forEach(item => {
+      quantitiesByProduct.set(item.productId, (quantitiesByProduct.get(item.productId) || 0) + item.quantity);
+    });
+    for (const [productId, quantity] of quantitiesByProduct) {
+      const product = inventory.find(row => row.id === productId);
+      if (!product) {
+        alert('يوجد صنف غير موجود في المخزون. لم يتم حفظ الفاتورة.');
+        return;
+      }
+      if (newInvoice.type === 'SALE' && product.quantity < quantity) {
+        alert(`الكمية الإجمالية المطلوبة من ${product.name} هي ${quantity}، والمتاح ${product.quantity} فقط.`);
         return;
       }
     }
+
     newInvoice.balanceAmount = Math.max(0, newInvoice.total - newInvoice.paidAmount);
     const headerId = `h_inv_${newInvoice.id}`;
-    
+    if (headers.some(header => header.id === headerId)) {
+      alert('يوجد قيد مرتبط بمعرّف هذه الفاتورة مسبقاً. أوقفنا الحفظ لحماية السجلات.');
+      return;
+    }
+
     let currentPartyId = newInvoice.partyId;
+    let newParty: Party | null = null;
     if (!currentPartyId) {
-      const partyObj: Party = {
-        id: `p_${Date.now()}`,
+      newParty = {
+        id: `p_${newInvoice.id}`,
         name: newInvoice.partyName,
         type: newInvoice.type === 'SALE' ? 'CUSTOMER' : 'SUPPLIER',
         phone: '',
         initialBalance: 0
       };
-      setParties(prev => [...prev, partyObj]);
-      currentPartyId = partyObj.id;
+      currentPartyId = newParty.id;
       newInvoice.partyId = currentPartyId;
     }
 
@@ -206,7 +250,7 @@ const App: React.FC = () => {
     };
 
     const newLines: JournalLine[] = [];
-    const updatedInventory = [...inventory];
+    const updatedInventory = inventory.map(item => ({ ...item }));
 
     if (newInvoice.type === 'SALE') {
       if (newInvoice.paidAmount > 0) {
@@ -222,17 +266,14 @@ const App: React.FC = () => {
 
       let totalCost = 0;
       newInvoice.items.forEach(item => {
-        const p = updatedInventory.find(inv => inv.id === item.productId);
-        if (!p) throw new Error(`المنتج غير موجود في المخزون: ${item.name}`);
-        if (p.quantity < item.quantity) throw new Error(`الكمية غير كافية للمنتج ${p.name}. المتاح: ${p.quantity}`);
-        p.quantity -= item.quantity;
-        totalCost += (p.cost * item.quantity);
+        const product = updatedInventory.find(row => row.id === item.productId)!;
+        product.quantity -= item.quantity;
+        totalCost += product.cost * item.quantity;
       });
       newLines.push({ id: `${headerId}_cogs`, headerId, accountId: 'acc_cost_sales', debit: totalCost, credit: 0, note: 'تكلفة بضاعة مباعة' });
       newLines.push({ id: `${headerId}_inv`, headerId, accountId: 'acc_inventory', debit: 0, credit: totalCost, note: 'صرف من المخزن' });
-
     } else {
-      newLines.push({ id: `${headerId}_l1`, headerId, accountId: 'acc_inventory', debit: newInvoice.subtotal - newInvoice.totalDiscount, credit: 0, note: 'دخول مخزن' });
+      newLines.push({ id: `${headerId}_l1`, headerId, accountId: 'acc_inventory', debit: newInvoice.subtotal - newInvoice.totalDiscount, credit: 0, note: 'دخول مخزن - صافي الخصم' });
       if (newInvoice.totalTax > 0) {
         newLines.push({ id: `${headerId}_l2`, headerId, accountId: 'acc_vat_in', debit: newInvoice.totalTax, credit: 0, note: 'ضريبة مدخلات' });
       }
@@ -243,17 +284,26 @@ const App: React.FC = () => {
         newLines.push({ id: `${headerId}_payable`, headerId, accountId: 'acc_payable', debit: 0, credit: newInvoice.balanceAmount, note: 'المتبقي للمورد' });
       }
 
+      const grossSubtotal = calculatedSubtotal;
       newInvoice.items.forEach(item => {
-        const p = updatedInventory.find(inv => inv.id === item.productId);
-        if (p) {
-          const currentVal = p.quantity * p.cost;
-          const newVal = item.quantity * item.price;
-          p.quantity += item.quantity;
-          p.cost = (currentVal + newVal) / p.quantity;
-        }
+        const product = updatedInventory.find(row => row.id === item.productId)!;
+        const allocatedDiscount = grossSubtotal > 0 ? newInvoice.totalDiscount * (item.price * item.quantity / grossSubtotal) : 0;
+        const netItemCost = Math.max(0, item.price * item.quantity - allocatedDiscount);
+        const currentValue = product.quantity * product.cost;
+        const nextQuantity = product.quantity + item.quantity;
+        product.quantity = nextQuantity;
+        if (nextQuantity > 0) product.cost = (currentValue + netItemCost) / nextQuantity;
       });
     }
 
+    const totalDebits = newLines.reduce((sum, line) => sum + line.debit, 0);
+    const totalCredits = newLines.reduce((sum, line) => sum + line.credit, 0);
+    if (!closeEnough(totalDebits, totalCredits)) {
+      alert('لم يُحفظ القيد لأن إجمالي المدين لا يساوي إجمالي الدائن.');
+      return;
+    }
+
+    if (newParty) setParties(prev => [...prev, newParty!]);
     setHeaders(prev => [header, ...prev]);
     setLines(prev => [...prev, ...newLines]);
     setInventory(updatedInventory);
