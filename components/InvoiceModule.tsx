@@ -136,7 +136,12 @@ export default function InvoiceModule({ inventory, parties, invoices, onSaveInvo
       date: new Date().toISOString(),
       partyId: partyId || undefined,
       partyName: partyName || (type === 'SALE' ? 'عميل نقدي' : 'مورد نقدي'),
-      items,
+      items: type === 'SALE'
+        ? items.map(item => ({
+            ...item,
+            unitCostAtSale: inventory.find(product => product.id === item.productId)?.cost
+          }))
+        : items,
       subtotal: totals.subtotal,
       tax: totals.totalTax,
       totalTax: totals.totalTax,
