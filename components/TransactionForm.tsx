@@ -36,7 +36,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({ onAdd, initialType = 
       if (type !== TransactionType.TRANSFER && description.length >= 2) {
         const learned = suggestCategoryFromHistory(description, type, headers, lines, accounts);
         if (learned) {
-          setCategory(learned.category);
+          // Keep learning advisory: never change the selected category without user action.
           setAiInfo({ source: 'local', active: false });
           return;
         }
@@ -127,7 +127,12 @@ const TransactionForm: React.FC<TransactionFormProps> = ({ onAdd, initialType = 
 
             {type !== TransactionType.TRANSFER && description.length >= 2 && (() => {
               const learned = suggestCategoryFromHistory(description, type, headers, lines, accounts);
-              return learned ? <p className="-mt-3 rounded-xl bg-amber-50 px-3 py-2 text-[10px] font-bold text-amber-800">اقتراح تعلّم ذاتي: {learned.category} · ثقة {learned.confidence}% · استنادًا إلى {learned.examples} عمليات سابقة</p> : null;
+              return learned ? (
+                <div className="-mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-[10px] font-bold text-amber-800">
+                  <span>اقتراح تعلّم ذاتي: {learned.category} · ثقة {learned.confidence}% · استنادًا إلى {learned.examples} عمليات سابقة</span>
+                  <button type="button" onClick={() => setCategory(learned.category)} className="rounded-lg bg-amber-200 px-3 py-1.5 font-black text-amber-900">استخدام الاقتراح</button>
+                </div>
+              ) : null;
             })()}
 
             <div className="grid grid-cols-2 gap-4">
