@@ -13,7 +13,7 @@ void main() {
     await databaseFactory.deleteDatabase(databasePath);
   });
 
-  test('warehouse transfer updates balances and records paired movements', () async {
+  test('warehouse, invoice rollback, voucher settlement and backup workflows stay consistent', () async {
     final appDb = AppDatabase.instance;
     final sql = await appDb.database;
 
@@ -113,10 +113,60 @@ void main() {
       11,
     );
 
+    // A failed sale must roll back the invoice, journal and inventory writes together.
+    final invoicesBeforeFailure = await sql.query('invoices');
+    final journalsBeforeFailure = await sql.query('journal_headers');
+    await expectLater(
+      appDb.createInvoice(
+        type: 'SALE',
+        partyName: 'فاتورة يجب أن تتراجع',
+        items: [
+          {'product_id': 'test_product_warehouse', 'quantity': 999.0, 'price': 15.0, 'discount': 0.0},
+        ],
+        paid: 0,
+        warehouseId: destinationId,
+      ),
+      throwsException,
+    );
+    expect(await sql.query('invoices'), hasLength(invoicesBeforeFailure.length));
+    expect(await sql.query('journal_headers'), hasLength(journalsBeforeFailure.length));
+    final stockAfterFailure = await appDb.warehouseBalances(destinationId);
+    expect(
+      (stockAfterFailure.singleWhere(
+        (row) => row['product_id'] == 'test_product_warehouse',
+      )['quantity'] as num).toDouble(),
+      5,
+    );
+
+    // A linked receipt must reduce the invoice balance and create balanced journal lines.
+    final saleInvoices = await sql.query(
+      'invoices',
+      where: 'party_name = ? AND type = ?',
+      whereArgs: ['عميل اختبار', 'SALE'],
+    );
+    expect(saleInvoices, hasLength(1));
+    final saleInvoiceId = saleInvoices.single['id'] as String;
+    await appDb.recordPartyVoucher(
+      type: 'RECEIPT',
+      partyName: 'عميل اختبار',
+      invoiceId: saleInvoiceId,
+      cashboxId: 'box_main',
+      amount: 10,
+    );
+    final settledInvoice = (await sql.query(
+      'invoices',
+      where: 'id = ?',
+      whereArgs: [saleInvoiceId],
+    )).single;
+    expect((settledInvoice['paid_amount'] as num).toDouble(), 10);
+    expect((settledInvoice['balance_amount'] as num).toDouble(), 20);
+    expect(await appDb.journalIntegrityIssues(), isEmpty);
+
     final backup = await appDb.exportAll();
     expect(backup['warehouses'], isA<List>());
     expect(backup['warehouse_stock'], isA<List>());
     expect(backup['stock_movements'], isA<List>());
+    expect(backup['vouchers'], isA<List>());
 
     await appDb.importAll(backup);
     final restored = await appDb.warehouseBalances(destinationId);
@@ -125,6 +175,13 @@ void main() {
     );
     // The restored balance includes the sale (−2) and supply (+3) after the transfer.
     expect((restoredRow['quantity'] as num).toDouble(), 5);
+    final restoredInvoice = (await sql.query(
+      'invoices',
+      where: 'id = ?',
+      whereArgs: [saleInvoiceId],
+    )).single;
+    expect((restoredInvoice['balance_amount'] as num).toDouble(), 20);
+    expect(await appDb.journalIntegrityIssues(), isEmpty);
 
     await sql.close();
   });
