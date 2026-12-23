@@ -35,12 +35,16 @@ export default function SalesReturns({ invoices, returns, onCreateReturn }: Sale
 
   const requestedTotal = useMemo(() => {
     if (!invoice) return 0;
-    return requestedLines.reduce((sum, line) => {
+    const amounts = requestedLines.reduce((totals, line) => {
       const item = invoice.items.find(row => row.productId === line.productId);
-      if (!item) return sum;
+      if (!item) return totals;
       const ratio = line.quantity / item.quantity;
-      return sum + round2(item.price * line.quantity) - round2(item.discount * ratio) + round2(item.taxAmount * ratio);
-    }, 0);
+      totals.subtotal += round2(item.price * line.quantity);
+      totals.discount += round2(item.discount * ratio);
+      totals.tax += round2(item.taxAmount * ratio);
+      return totals;
+    }, { subtotal: 0, discount: 0, tax: 0 });
+    return round2(round2(amounts.subtotal) - round2(amounts.discount) + round2(amounts.tax));
   }, [invoice, requestedLines]);
 
   const availableSettlement = useMemo(() => {
@@ -82,6 +86,21 @@ export default function SalesReturns({ invoices, returns, onCreateReturn }: Sale
             <option key={row.id} value={row.id}>{row.number} — {row.partyName} — {money(row.total)}</option>
           ))}
         </select>
+      </div>
+
+      <div className="rounded-3xl bg-white border border-slate-100 p-6 space-y-3">
+        <h4 className="font-black text-slate-800">سجل مرتجعات المبيعات</h4>
+        {returns.filter(row => row.type === 'SALE_RETURN').length === 0 ? (
+          <p className="text-xs text-slate-400">لا توجد مرتجعات مبيعات مسجلة.</p>
+        ) : returns.filter(row => row.type === 'SALE_RETURN').map(row => (
+          <div key={row.id} className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
+            <div>
+              <p className="text-xs font-black text-slate-700">{row.number} — {row.partyName}</p>
+              <p className="text-[11px] text-slate-400">الفاتورة #{row.originalInvoiceNumber} · {new Date(row.date).toLocaleDateString('ar')}</p>
+            </div>
+            <strong className="text-sm text-emerald-700">{money(row.total)}</strong>
+          </div>
+        ))}
       </div>
 
       {invoice && (
