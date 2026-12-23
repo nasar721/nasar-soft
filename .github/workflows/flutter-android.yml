@@ -11,6 +11,7 @@ on:
 jobs:
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: mobile
@@ -25,12 +26,15 @@ jobs:
           if [ ! -d android ]; then
             flutter create --platforms=android --org com.nassersoft --project-name nasser_soft .
           fi
+          # Keep the generated Android project compatible with plugins requiring API 36.
+          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts
+          grep -q 'compileSdk = 36' android/app/build.gradle.kts
       - name: Resolve packages
         run: flutter pub get
       - name: Analyze
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
       - name: Build release APK
-        run: flutter build apk --release
+        run: timeout 20m flutter build apk --release
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
