@@ -354,7 +354,16 @@ const App: React.FC = () => {
         {activeTab === 'hr' && <HR employees={employees} onAdd={(e) => setEmployees(prev => [...prev, { ...e, id: `e_${Date.now()}` }])} />}
         {activeTab === 'reports' && <Reports lines={lines} accounts={accounts} summary={summary} companySettings={companySettings} />}
         {activeTab === 'inventory_report' && <InventoryReport inventory={inventory} invoices={invoices} />}
-        {activeTab === 'transactions' && <TransactionList headers={headers} lines={lines} accounts={accounts} onDelete={(id) => { setHeaders(prev => prev.filter(h => h.id !== id)); setLines(prev => prev.filter(l => l.headerId !== id)); }} onQuickAdd={handleQuickAdd} />}
+        {activeTab === 'transactions' && <TransactionList headers={headers} lines={lines} accounts={accounts} onDelete={(id) => {
+          const target = headers.find(header => header.id === id);
+          if (!target) return;
+          if (target.invoiceId || target.txType === 'INITIAL') {
+            alert('لا يمكن حذف قيد مرتبط بفاتورة أو رصيد مخزني افتتاحي مباشرة؛ يجب تنفيذ عملية عكسية مرتبطة حتى تبقى الفاتورة والمخزون والقيود متطابقة.');
+            return;
+          }
+          setHeaders(prev => prev.filter(header => header.id !== id));
+          setLines(prev => prev.filter(line => line.headerId !== id));
+        }} onQuickAdd={handleQuickAdd} />}
         {activeTab === 'add' && <TransactionForm onAdd={addTransaction} initialType={preselectedType} />}
         {activeTab === 'settings' && <Settings settings={companySettings} onSave={setCompanySettings} />}
         {activeTab === 'backup' && (
