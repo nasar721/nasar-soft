@@ -1,16 +1,18 @@
 
 import React, { useMemo } from 'react';
-import { JournalLine, Account, Summary, CompanySettings } from '../types.ts';
+import { JournalHeader, JournalLine, Account, Summary, CompanySettings, InvoiceReturn } from '../types.ts';
 import { ChartPieIcon, TableCellsIcon, ArrowPathIcon, PrinterIcon } from '@heroicons/react/24/outline';
 
 interface ReportsProps {
   lines: JournalLine[];
+  headers: JournalHeader[];
+  returns: InvoiceReturn[];
   accounts: Account[];
   summary: Summary;
   companySettings: CompanySettings;
 }
 
-const Reports: React.FC<ReportsProps> = ({ lines, accounts, summary, companySettings }) => {
+const Reports: React.FC<ReportsProps> = ({ lines, headers, returns, accounts, summary, companySettings }) => {
   const accountBalances = useMemo(() => {
     const balances = new Map<string, number>();
     lines.forEach(l => {
@@ -19,6 +21,65 @@ const Reports: React.FC<ReportsProps> = ({ lines, accounts, summary, companySett
     });
     return balances;
   }, [lines]);
+
+  const returnAnalytics = useMemo(() => {
+    const sales = returns.filter(row => row.type === 'SALE_RETURN');
+    const purchases = returns.filter(row => row.type === 'SUPPLY_RETURN');
+    const all = [...sales, ...purchases];
+    const journalChecks = all.map(doc => {
+      const headerId = 'h_return_' + doc.id;
+      const header = headers.find(row => row.id === headerId);
+      const journalLines = lines.filter(row => row.headerId === headerId);
+      const debit = journalLines.reduce((sum, row) => sum + row.debit, 0);
+      const credit = journalLines.reduce((sum, row) => sum + row.credit, 0);
+      const expectedType = doc.type;
+      const linked = Boolean(header && header.txType === expectedType &&
+        header.invoiceId === doc.originalInvoiceId && header.partyId === doc.partyId);
+      const validAmounts = journalLines.length > 0 && journalLines.every(row =>
+        Number.isFinite(row.debit) && row.debit >= 0 &&
+        Number.isFinite(row.credit) && row.credit >= 0
+      );
+      const expected = new Map<string, number>();
+      const addExpected = (accountId: string, amount: number) => {
+        if (Math.abs(amount) > 0.000001) expected.set(accountId, (expected.get(accountId) ?? 0) + amount);
+      };
+      const returnedCost = doc.items.reduce((sum, item) => sum + item.costTotal, 0);
+      if (doc.type === 'SALE_RETURN') {
+        addExpected('acc_sales', doc.subtotal - doc.totalDiscount);
+        addExpected('acc_vat_out', doc.totalTax);
+        addExpected(doc.settlement === 'CASH_REFUND' ? 'acc_cash' : 'acc_receivable', -doc.total);
+        addExpected('acc_inventory', returnedCost);
+        addExpected('acc_cost_sales', -returnedCost);
+      } else {
+        addExpected(doc.settlement === 'CASH_RECEIVED' ? 'acc_cash' : 'acc_payable', doc.total);
+        addExpected('acc_inventory', -returnedCost);
+        addExpected('acc_vat_in', -doc.totalTax);
+      }
+      const actual = new Map<string, number>();
+      journalLines.forEach(row => {
+        const signed = row.debit - row.credit;
+        actual.set(row.accountId, (actual.get(row.accountId) ?? 0) + signed);
+      });
+      const expectedKeys = [...expected.keys()];
+      const actualKeys = [...actual.keys()];
+      const accountsMatch = expectedKeys.length === actualKeys.length &&
+        expectedKeys.every(accountId => Math.abs((actual.get(accountId) ?? 0) - (expected.get(accountId) ?? 0)) <= 0.005);
+      return {
+        id: doc.id,
+        balanced: linked && validAmounts && accountsMatch && Math.abs(debit - credit) <= 0.005
+      };
+    });
+    const total = (items: InvoiceReturn[]) => items.reduce((sum, row) => sum + row.total, 0);
+    return {
+      salesCount: sales.length,
+      salesTotal: total(sales),
+      purchaseCount: purchases.length,
+      purchaseTotal: total(purchases),
+      checkedCount: journalChecks.length,
+      balancedCount: journalChecks.filter(row => row.balanced).length,
+      issues: journalChecks.filter(row => !row.balanced).map(row => row.id)
+    };
+  }, [returns, headers, lines]);
 
   const handleExportPDF = () => {
     window.print();
@@ -41,6 +102,41 @@ const Reports: React.FC<ReportsProps> = ({ lines, accounts, summary, companySett
         <h1 className="text-2xl font-black text-slate-900">{companySettings.name}</h1>
         <p className="text-xs text-slate-500 font-bold mt-1">تقرير المركز المالي وقائمة الدخل</p>
         <p className="text-[10px] text-slate-400 mt-1">تاريخ الاستخراج: {new Date().toLocaleDateString('ar-EG')}</p>
+      </div>
+
+      {/* Returns reconciliation */}
+      <div className="bg-white rounded-[2.5rem] p-6 border border-slate-100 shadow-sm space-y-5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="font-black text-slate-800">ملخص المرتجعات ومطابقتها</h3>
+            <p className="text-[10px] text-slate-400 mt-1">القيم من المستندات؛ ويُراجع الربط والتوازن وحسابات المدين والدائن المتوقعة لكل نوع مرتجع.</p>
+          </div>
+          <span className={`text-[10px] font-black px-3 py-2 rounded-xl ${returnAnalytics.issues.length === 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+            {returnAnalytics.checkedCount === 0 ? 'لا توجد مرتجعات' : returnAnalytics.issues.length === 0 ? 'مطابقة القيود' : 'توجد فروقات'}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="rounded-2xl bg-rose-50 p-4">
+            <p className="text-[10px] font-black text-rose-600">مرتجعات المبيعات</p>
+            <p className="text-xl font-black text-slate-800 mt-2 tabular-nums">{returnAnalytics.salesTotal.toLocaleString()}</p>
+            <p className="text-[10px] text-slate-500 mt-1">{returnAnalytics.salesCount} مستند</p>
+          </div>
+          <div className="rounded-2xl bg-amber-50 p-4">
+            <p className="text-[10px] font-black text-amber-700">مرتجعات المشتريات</p>
+            <p className="text-xl font-black text-slate-800 mt-2 tabular-nums">{returnAnalytics.purchaseTotal.toLocaleString()}</p>
+            <p className="text-[10px] text-slate-500 mt-1">{returnAnalytics.purchaseCount} مستند</p>
+          </div>
+        </div>
+        <div className="flex items-center justify-between border-t border-slate-100 pt-4 text-xs">
+          <span className="text-slate-500">المستندات المرتبطة بقيود متوازنة</span>
+          <strong className="font-black tabular-nums">{returnAnalytics.balancedCount} / {returnAnalytics.checkedCount}</strong>
+        </div>
+        {returnAnalytics.issues.length > 0 && (
+          <div className="rounded-xl bg-rose-50 p-3 text-[11px] leading-6 text-rose-700">
+            يوجد {returnAnalytics.issues.length} مستند مرتجع يحتاج مراجعة: القيد مفقود أو غير متوازن أو لا يرتبط بالفاتورة والطرف المتوقع.
+          </div>
+        )}
+        <p className="text-[10px] text-slate-400 leading-5">صافي الربح أدناه محسوب من دفتر القيود، وليس بطرح أرقام المرتجعات مرة ثانية؛ لتجنب احتساب أثر المرتجع مرتين.</p>
       </div>
 
       {/* Income Statement (P&L) */}
