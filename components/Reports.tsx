@@ -39,9 +39,34 @@ const Reports: React.FC<ReportsProps> = ({ lines, headers, returns, accounts, su
         Number.isFinite(row.debit) && row.debit >= 0 &&
         Number.isFinite(row.credit) && row.credit >= 0
       );
+      const expected = new Map<string, number>();
+      const addExpected = (accountId: string, amount: number) => {
+        if (amount > 0) expected.set(accountId, (expected.get(accountId) ?? 0) + amount);
+      };
+      const returnedCost = doc.items.reduce((sum, item) => sum + item.costTotal, 0);
+      if (doc.type === 'SALE_RETURN') {
+        addExpected('acc_sales', doc.subtotal - doc.totalDiscount);
+        addExpected('acc_vat_out', doc.totalTax);
+        addExpected(doc.settlement === 'CASH_REFUND' ? 'acc_cash' : 'acc_receivable', doc.total);
+        addExpected('acc_inventory', returnedCost);
+        addExpected('acc_cost_sales', returnedCost);
+      } else {
+        addExpected(doc.settlement === 'CASH_RECEIVED' ? 'acc_cash' : 'acc_payable', doc.total);
+        addExpected('acc_inventory', -returnedCost);
+        addExpected('acc_vat_in', -doc.totalTax);
+      }
+      const actual = new Map<string, number>();
+      journalLines.forEach(row => {
+        const signed = doc.type === 'SALE_RETURN' ? row.debit - row.credit : row.debit - row.credit;
+        actual.set(row.accountId, (actual.get(row.accountId) ?? 0) + signed);
+      });
+      const expectedKeys = [...expected.keys()];
+      const actualKeys = [...actual.keys()];
+      const accountsMatch = expectedKeys.length === actualKeys.length &&
+        expectedKeys.every(accountId => Math.abs((actual.get(accountId) ?? 0) - (expected.get(accountId) ?? 0)) <= 0.005);
       return {
         id: doc.id,
-        balanced: linked && validAmounts && Math.abs(debit - credit) <= 0.005
+        balanced: linked && validAmounts && accountsMatch && Math.abs(debit - credit) <= 0.005
       };
     });
     const total = (items: InvoiceReturn[]) => items.reduce((sum, row) => sum + row.total, 0);
@@ -84,10 +109,10 @@ const Reports: React.FC<ReportsProps> = ({ lines, headers, returns, accounts, su
         <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="font-black text-slate-800">ملخص المرتجعات ومطابقتها</h3>
-            <p className="text-[10px] text-slate-400 mt-1">القيم من مستندات المرتجعات، والتحقق من ارتباط كل مستند بقيده المحاسبي وتوازن طرفيه.</p>
+            <p className="text-[10px] text-slate-400 mt-1">القيم من المستندات؛ ويُراجع الربط والتوازن وحسابات المدين والدائن المتوقعة لكل نوع مرتجع.</p>
           </div>
           <span className={`text-[10px] font-black px-3 py-2 rounded-xl ${returnAnalytics.issues.length === 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
-            {returnAnalytics.issues.length === 0 ? 'مطابقة القيود' : 'توجد فروقات'}
+            {returnAnalytics.checkedCount === 0 ? 'لا توجد مرتجعات' : returnAnalytics.issues.length === 0 ? 'مطابقة القيود' : 'توجد فروقات'}
           </span>
         </div>
         <div className="grid grid-cols-2 gap-3">
