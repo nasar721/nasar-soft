@@ -77,6 +77,39 @@ export interface InvoiceItem {
   taxAmount: number;
   discount: number;
   total: number;
+  /** Historical unit cost captured when a sale is issued; absent on legacy invoices. */
+  unitCostAtSale?: number;
+}
+
+export interface InvoiceReturnItem {
+  productId: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+  discount: number;
+  taxAmount: number;
+  total: number;
+  unitCostAtSale: number;
+  costTotal: number;
+}
+
+export interface InvoiceReturn {
+  id: string;
+  number: string;
+  originalInvoiceId: string;
+  originalInvoiceNumber: string;
+  type: 'SALE_RETURN' | 'SUPPLY_RETURN';
+  date: string;
+  partyId?: string;
+  partyName: string;
+  items: InvoiceReturnItem[];
+  subtotal: number;
+  totalDiscount: number;
+  totalTax: number;
+  total: number;
+  settlement: 'CASH_REFUND' | 'CUSTOMER_CREDIT' | 'CASH_RECEIVED' | 'SUPPLIER_CREDIT';
+  notes?: string;
 }
 
 export interface Invoice {
