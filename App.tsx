@@ -290,13 +290,31 @@ const App: React.FC = () => {
           !Number.isFinite(invoice.balanceAmount) || invoice.balanceAmount < 0) {
         throw new Error('قيم المدفوع والمتبقي في الفاتورة الأصلية غير صالحة.');
       }
-      const returnDoc = buildInvoiceReturn({
+      const builtReturnDoc = buildInvoiceReturn({
         invoice,
         priorReturns: returns,
         lines: requestedLines,
         settlement,
         notes
       });
+      // Perpetual moving-average policy: remove inventory at its current
+      // carrying average, while preserving the source invoice price separately.
+      const returnDoc: InvoiceReturn = {
+        ...builtReturnDoc,
+        items: builtReturnDoc.items.map(item => {
+          const product = inventory.find(row => row.id === item.productId);
+          if (!product) throw new Error('يوجد صنف مرتجع غير موجود حالياً في المخزون.');
+          if (!Number.isFinite(product.cost) || product.cost < 0) {
+            throw new Error('متوسط تكلفة المخزون غير صالح للصنف ' + product.name + '.');
+          }
+          const unitCostAtReturn = product.cost;
+          return {
+            ...item,
+            unitCostAtReturn,
+            costTotal: Math.round((unitCostAtReturn * item.quantity + Number.EPSILON) * 100) / 100
+          };
+        })
+      };
       if (returns.some(row => row.id === returnDoc.id)) {
         throw new Error('تم إنشاء رقم مطابق لمرتجع سابق. أعد المحاولة.');
       }
@@ -441,10 +459,10 @@ const App: React.FC = () => {
           !Number.isFinite(netPurchase) || netPurchase < 0 ||
           !Number.isFinite(returnDoc.totalTax) || returnDoc.totalTax < 0 ||
           !Number.isFinite(returnedCost) || returnedCost < 0 ||
-          Math.abs(returnedCost - netPurchase) > 0.02 ||
-          Math.abs(returnDoc.total - returnedCost - returnDoc.totalTax) > 0.02) {
-        throw new Error('قيمة التكلفة التاريخية أو الضريبة لا تتطابق مع مستند المرتجع؛ أوقفنا الترحيل.');
+          Math.abs(returnDoc.total - netPurchase - returnDoc.totalTax) > 0.02) {
+        throw new Error('قيمة المرتجع أو الضريبة غير متطابقة؛ أوقفنا الترحيل.');
       }
+      const purchasePriceVariance = Math.round((netPurchase - returnedCost + Number.EPSILON) * 100) / 100;
 
       const headerId = 'h_return_' + returnDoc.id;
       const header: JournalHeader = {
@@ -479,6 +497,22 @@ const App: React.FC = () => {
         debit: 0,
         credit: returnDoc.totalTax,
         note: 'عكس ضريبة المدخلات'
+      });
+      if (purchasePriceVariance > 0.005) journal.push({
+        id: headerId + '_purchase_variance',
+        headerId,
+        accountId: 'acc_purchases',
+        debit: 0,
+        credit: purchasePriceVariance,
+        note: 'فرق سعر مرتجع المشتريات عن متوسط تكلفة المخزون'
+      });
+      else if (purchasePriceVariance < -0.005) journal.push({
+        id: headerId + '_purchase_variance',
+        headerId,
+        accountId: 'acc_purchases',
+        debit: Math.abs(purchasePriceVariance),
+        credit: 0,
+        note: 'فرق متوسط تكلفة المخزون عن سعر مرتجع المشتريات'
       });
 
       const debitTotal = journal.reduce((sum, line) => sum + line.debit, 0);
