@@ -284,6 +284,10 @@ const App: React.FC = () => {
       if (!invoice.partyId || !parties.some(p => p.id === invoice.partyId && p.type === 'CUSTOMER')) {
         throw new Error('لا يوجد حساب عميل صالح مرتبط بالفاتورة؛ أوقفنا الترحيل لحماية أرصدة الأطراف.');
       }
+      if (!Number.isFinite(invoice.paidAmount) || invoice.paidAmount < 0 ||
+          !Number.isFinite(invoice.balanceAmount) || invoice.balanceAmount < 0) {
+        throw new Error('قيم المدفوع والمتبقي في الفاتورة الأصلية غير صالحة.');
+      }
       const returnDoc = buildInvoiceReturn({
         invoice,
         priorReturns: returns,
@@ -306,6 +310,12 @@ const App: React.FC = () => {
 
       const netRevenue = returnDoc.subtotal - returnDoc.totalDiscount;
       const returnedCost = returnDoc.items.reduce((sum, item) => sum + item.costTotal, 0);
+      if (!Number.isFinite(returnDoc.total) || returnDoc.total <= 0 ||
+          !Number.isFinite(netRevenue) || netRevenue < 0 ||
+          !Number.isFinite(returnDoc.totalTax) || returnDoc.totalTax < 0 ||
+          !Number.isFinite(returnedCost) || returnedCost < 0) {
+        throw new Error('تحتوي بيانات المرتجع على قيمة مالية غير صالحة.');
+      }
       const headerId = 'h_return_' + returnDoc.id;
       const header: JournalHeader = {
         id: headerId,
@@ -353,6 +363,10 @@ const App: React.FC = () => {
       const updatedInventory = inventory.map(product => {
         const returnedItems = returnDoc.items.filter(item => item.productId === product.id);
         if (returnedItems.length === 0) return product;
+        if (!Number.isFinite(product.quantity) || product.quantity < 0 ||
+            !Number.isFinite(product.cost) || product.cost < 0) {
+          throw new Error('رصيد أو تكلفة المخزون غير صالح للصنف ' + product.name + '.');
+        }
         const addedQuantity = returnedItems.reduce((sum, item) => sum + item.quantity, 0);
         const addedCost = returnedItems.reduce((sum, item) => sum + item.costTotal, 0);
         const nextQuantity = product.quantity + addedQuantity;
