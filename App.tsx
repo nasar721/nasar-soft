@@ -226,7 +226,12 @@ const App: React.FC = () => {
         if (!p) throw new Error(`المنتج غير موجود في المخزون: ${item.name}`);
         if (p.quantity < item.quantity) throw new Error(`الكمية غير كافية للمنتج ${p.name}. المتاح: ${p.quantity}`);
         p.quantity -= item.quantity;
-        totalCost += (p.cost * item.quantity);
+        const historicalUnitCost = item.unitCostAtSale ?? p.cost;
+        if (!Number.isFinite(historicalUnitCost) || historicalUnitCost < 0) {
+          throw new Error(`تكلفة تاريخية غير صالحة للمنتج ${p.name}.`);
+        }
+        item.unitCostAtSale = historicalUnitCost;
+        totalCost += (historicalUnitCost * item.quantity);
       });
       newLines.push({ id: `${headerId}_cogs`, headerId, accountId: 'acc_cost_sales', debit: totalCost, credit: 0, note: 'تكلفة بضاعة مباعة' });
       newLines.push({ id: `${headerId}_inv`, headerId, accountId: 'acc_inventory', debit: 0, credit: totalCost, note: 'صرف من المخزن' });
