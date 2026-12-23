@@ -623,7 +623,7 @@ const App: React.FC = () => {
           />
         )}
         {activeTab === 'hr' && <HR employees={employees} onAdd={(e) => setEmployees(prev => [...prev, { ...e, id: `e_${Date.now()}` }])} />}
-        {activeTab === 'reports' && <Reports lines={lines} accounts={accounts} summary={summary} companySettings={companySettings} />}
+        {activeTab === 'reports' && <Reports lines={lines} headers={headers} returns={returns} accounts={accounts} summary={summary} companySettings={companySettings} />}
         {activeTab === 'inventory_report' && <InventoryReport inventory={inventory} invoices={invoices} />}
         {activeTab === 'transactions' && <TransactionList headers={headers} lines={lines} accounts={accounts} onDelete={(id) => {
           const target = headers.find(h => h.id === id);
