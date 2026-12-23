@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Account, JournalHeader, JournalLine, Summary, TransactionType, Transaction, InventoryItem, Employee, Invoice, Party, CompanySettings } from './types.ts';
+import { Account, JournalHeader, JournalLine, Summary, TransactionType, Transaction, InventoryItem, Employee, Invoice, InvoiceReturn, Party, CompanySettings } from './types.ts';
 import Dashboard from './components/Dashboard.tsx';
 import TransactionForm from './components/TransactionForm.tsx';
 import TransactionList from './components/TransactionList.tsx';
@@ -62,6 +62,7 @@ const App: React.FC = () => {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [parties, setParties] = useState<Party[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [returns, setReturns] = useState<InvoiceReturn[]>([]);
   const [companySettings, setCompanySettings] = useState<CompanySettings>(DEFAULT_SETTINGS);
   const [storageReady, setStorageReady] = useState(false);
   const [storageBackend, setStorageBackend] = useState<'indexeddb' | 'localstorage'>('indexeddb');
@@ -70,7 +71,7 @@ const App: React.FC = () => {
     let active = true;
     loadAppData({
       headers: [], lines: [], inventory: [], employees: [], parties: [],
-      invoices: [], companySettings: DEFAULT_SETTINGS
+      invoices: [], returns: [], companySettings: DEFAULT_SETTINGS
     }).then(({ data, backend }) => {
       if (!active) return;
       setHeaders(data.headers);
@@ -79,6 +80,7 @@ const App: React.FC = () => {
       setEmployees(data.employees);
       setParties(data.parties);
       setInvoices(data.invoices);
+      setReturns(data.returns ?? []);
       setCompanySettings({ ...DEFAULT_SETTINGS, ...data.companySettings });
       setStorageBackend(backend);
       setStorageReady(true);
@@ -91,7 +93,7 @@ const App: React.FC = () => {
 
   useEffect(() => {
     if (!storageReady) return;
-    const data = { headers, lines, inventory, employees, parties, invoices, companySettings };
+    const data = { headers, lines, inventory, employees, parties, invoices, returns, companySettings };
     let cancelled = false;
     saveAppData(data).then(backend => {
       if (!cancelled) setStorageBackend(backend);
@@ -99,7 +101,7 @@ const App: React.FC = () => {
       console.error('تعذر حفظ البيانات محلياً:', error);
     });
     return () => { cancelled = true; };
-  }, [storageReady, headers, lines, inventory, employees, parties, invoices, companySettings]);
+  }, [storageReady, headers, lines, inventory, employees, parties, invoices, returns, companySettings]);
 
   const summary: Summary = useMemo(() => {
     let totalIncome = 0;
@@ -379,6 +381,7 @@ const App: React.FC = () => {
             employees={employees}
             parties={parties}
             invoices={invoices}
+            returns={returns}
             companySettings={companySettings}
             onRestore={(data) => {
               setHeaders(data.headers);
@@ -387,6 +390,7 @@ const App: React.FC = () => {
               setEmployees(data.employees);
               setParties(data.parties);
               setInvoices(data.invoices);
+              setReturns(data.returns ?? []);
               setCompanySettings({ ...DEFAULT_SETTINGS, ...data.companySettings });
             }}
           />
