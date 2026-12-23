@@ -155,12 +155,19 @@ const TransactionList: React.FC<TransactionListProps> = ({ headers, lines, accou
                         <span className={`text-sm font-black tabular-nums ${isIncome ? 'text-emerald-600' : 'text-slate-800'}`}>
                           {isIncome ? '+' : '-'}{amount.toLocaleString()}
                         </span>
-                        <button 
-                          onClick={() => setDeleteId(h.id)} 
-                          className="p-2 text-slate-300 hover:text-rose-500 transition-colors opacity-0 group-hover:opacity-100"
-                        >
-                          <TrashIcon className="w-4 h-4" />
-                        </button>
+                        {!h.invoiceId && h.txType !== 'INITIAL' && (
+                          <button
+                            onClick={() => setDeleteId(h.id)}
+                            className="p-2 text-slate-300 hover:text-rose-500 transition-colors opacity-0 group-hover:opacity-100"
+                            aria-label="حذف العملية اليدوية"
+                            title="حذف العملية اليدوية"
+                          >
+                            <TrashIcon className="w-4 h-4" />
+                          </button>
+                        )}
+                        {(h.invoiceId || h.txType === 'INITIAL') && (
+                          <span className="text-[9px] font-bold text-slate-400">سجل محمي</span>
+                        )}
                       </div>
                     </div>
                   );
