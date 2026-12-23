@@ -357,8 +357,8 @@ const App: React.FC = () => {
         {activeTab === 'transactions' && <TransactionList headers={headers} lines={lines} accounts={accounts} onDelete={(id) => {
           const target = headers.find(header => header.id === id);
           if (!target) return;
-          if (target.invoiceId) {
-            alert('لا يمكن حذف قيد فاتورة مباشرة؛ يجب تنفيذ مرتجع أو إشعار دائن مرتبط حتى تبقى الفاتورة والمخزون والقيود متطابقة.');
+          if (target.invoiceId || target.txType === 'INITIAL') {
+            alert('لا يمكن حذف قيد مرتبط بفاتورة أو رصيد مخزني افتتاحي مباشرة؛ يجب تنفيذ عملية عكسية مرتبطة حتى تبقى الفاتورة والمخزون والقيود متطابقة.');
             return;
           }
           setHeaders(prev => prev.filter(header => header.id !== id));
