@@ -38,15 +38,6 @@ export default function InvoiceModule({ inventory, parties, invoices, returns, o
   const [view, setView] = useState<ViewMode>('list');
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
 
-  if (view === 'returns') {
-    return (
-      <div className="space-y-5 pb-20">
-        <button onClick={() => setView('list')} className="flex items-center gap-2 text-slate-500 font-bold"><ArrowRightIcon className="w-5 h-5" /> رجوع للفواتير</button>
-        <SalesReturns invoices={invoices} returns={returns} onCreateReturn={onCreateSaleReturn} />
-      </div>
-    );
-  }
-
   const [type, setType] = useState<'SALE' | 'SUPPLY'>('SALE');
   const [partyId, setPartyId] = useState('');
   const [manualParty, setManualParty] = useState('');
@@ -76,6 +67,16 @@ export default function InvoiceModule({ inventory, parties, invoices, returns, o
   useEffect(() => {
     setPaidAmount(totals.total.toString());
   }, [totals.total]);
+
+  if (view === 'returns') {
+    return (
+      <div className="space-y-5 pb-20">
+        <button onClick={() => setView('list')} className="flex items-center gap-2 text-slate-500 font-bold"><ArrowRightIcon className="w-5 h-5" /> رجوع للفواتير</button>
+        <SalesReturns invoices={invoices} returns={returns} onCreateReturn={onCreateSaleReturn} />
+      </div>
+    );
+  }
+
 
   const handleAddItem = () => {
     const product = inventory.find(p => p.id === selectedProductId);
