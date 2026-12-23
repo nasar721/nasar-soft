@@ -280,7 +280,7 @@ const App: React.FC = () => {
       const totalCost = newItem.quantity * newItem.cost;
       const newLines: JournalLine[] = [
         { id: `${headerId}_l1`, headerId, accountId: 'acc_inventory', debit: totalCost, credit: 0, note: 'جرد مخزني' },
-        { id: `${headerId}_l2`, headerId, accountId: 'acc_other_exp', debit: 0, credit: totalCost, note: 'رصيد مقابل' }
+        { id: `${headerId}_l2`, headerId, accountId: 'acc_equity', debit: 0, credit: totalCost, note: 'مقابل رصيد المخزون الافتتاحي ضمن حقوق الملكية' }
       ];
       setHeaders(prev => [header, ...prev]);
       setLines(prev => [...prev, ...newLines]);
