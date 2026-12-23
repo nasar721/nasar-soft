@@ -8,10 +8,11 @@ interface TransactionListProps {
   lines: JournalLine[];
   accounts: Account[];
   onDelete: (id: string) => void;
+  canDelete?: (header: JournalHeader) => boolean;
   onQuickAdd: (type: TransactionType) => void;
 }
 
-const TransactionList: React.FC<TransactionListProps> = ({ headers, lines, accounts, onDelete, onQuickAdd }) => {
+const TransactionList: React.FC<TransactionListProps> = ({ headers, lines, accounts, onDelete, canDelete, onQuickAdd }) => {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const accountMap = new Map<string, Account>(accounts.map(a => [a.id, a]));
 
@@ -155,12 +156,15 @@ const TransactionList: React.FC<TransactionListProps> = ({ headers, lines, accou
                         <span className={`text-sm font-black tabular-nums ${isIncome ? 'text-emerald-600' : 'text-slate-800'}`}>
                           {isIncome ? '+' : '-'}{amount.toLocaleString()}
                         </span>
-                        <button 
-                          onClick={() => setDeleteId(h.id)} 
-                          className="p-2 text-slate-300 hover:text-rose-500 transition-colors opacity-0 group-hover:opacity-100"
-                        >
-                          <TrashIcon className="w-4 h-4" />
-                        </button>
+                        {(!canDelete || canDelete(h)) && (
+                          <button
+                            onClick={() => setDeleteId(h.id)}
+                            className="p-2 text-slate-300 hover:text-rose-500 transition-colors opacity-0 group-hover:opacity-100"
+                            aria-label="حذف العملية"
+                          >
+                            <TrashIcon className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
