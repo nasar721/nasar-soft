@@ -5,6 +5,7 @@ import Dashboard from './components/Dashboard.tsx';
 import TransactionForm from './components/TransactionForm.tsx';
 import TransactionList from './components/TransactionList.tsx';
 import Reports from './components/Reports.tsx';
+import Cashboxes from './components/Cashboxes.tsx';
 import InvoiceModule from './components/InvoiceModule.tsx';
 import Warehouse from './components/Warehouse.tsx';
 import HR from './components/HR.tsx';
@@ -18,7 +19,7 @@ import {
   HomeIcon, ShoppingBagIcon, CubeIcon, 
   ChartBarIcon, IdentificationIcon, ListBulletIcon, 
   PlusIcon, ArrowUpIcon, ArrowDownIcon, 
-  Cog6ToothIcon, BeakerIcon, ArrowDownTrayIcon 
+  Cog6ToothIcon, BeakerIcon, ArrowDownTrayIcon, BanknotesIcon as VaultIcon
 } from '@heroicons/react/24/outline';
 
 const DEFAULT_ACCOUNTS: Account[] = [
@@ -73,7 +74,7 @@ const DEFAULT_SETTINGS: CompanySettings = {
 };
 
 const App: React.FC = () => {
-  type Tab = 'dashboard' | 'cashier' | 'warehouse' | 'hr' | 'reports' | 'inventory_report' | 'parties' | 'transactions' | 'add' | 'settings' | 'backup';
+  type Tab = 'dashboard' | 'cashier' | 'warehouse' | 'hr' | 'reports' | 'inventory_report' | 'parties' | 'transactions' | 'add' | 'settings' | 'backup' | 'cashboxes';
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
   const [isFabOpen, setIsFabOpen] = useState(false);
   const [preselectedType, setPreselectedType] = useState<TransactionType>(TransactionType.EXPENSE);
@@ -472,10 +473,11 @@ const App: React.FC = () => {
           />
         )}
         {activeTab === 'hr' && <HR employees={employees} onAdd={(e) => setEmployees(prev => [...prev, { ...e, id: `e_${Date.now()}` }])} />}
-        {activeTab === 'reports' && <Reports lines={lines} headers={headers} accounts={accounts} summary={summary} companySettings={companySettings} />}
+        {activeTab === 'reports' && <Reports lines={lines} headers={headers} accounts={accounts} summary={summary} companySettings={companySettings} invoices={invoices} />}
+        {activeTab === 'cashboxes' && <Cashboxes accounts={accounts} headers={headers} lines={lines} summary={summary} onQuickAdd={handleQuickAdd} />}
         {activeTab === 'inventory_report' && <InventoryReport inventory={inventory} invoices={invoices} />}
         {activeTab === 'transactions' && <TransactionList headers={headers} lines={lines} accounts={accounts} onDelete={(id) => { setHeaders(prev => prev.filter(h => h.id !== id)); setLines(prev => prev.filter(l => l.headerId !== id)); }} onQuickAdd={handleQuickAdd} />}
-        {activeTab === 'add' && <TransactionForm onAdd={addTransaction} initialType={preselectedType} />}
+        {activeTab === 'add' && <TransactionForm onAdd={addTransaction} initialType={preselectedType} headers={headers} lines={lines} accounts={accounts} />}
         {activeTab === 'settings' && <Settings settings={companySettings} onSave={setCompanySettings} />}
         {activeTab === 'backup' && (
           <BackupRestore
@@ -519,6 +521,10 @@ const App: React.FC = () => {
         <button onClick={() => setActiveTab('dashboard')} className={`flex-shrink-0 px-4 flex flex-col items-center gap-1.5 transition-all ${activeTab === 'dashboard' ? 'text-blue-600' : 'text-slate-300'}`}>
           <HomeIcon className="w-5 h-5 stroke-[2.5]" />
           <span className="text-[8px] font-black uppercase tracking-wider">الرئيسية</span>
+        </button>
+        <button onClick={() => setActiveTab('cashboxes')} className={`flex-shrink-0 px-4 flex flex-col items-center gap-1.5 transition-all ${activeTab === 'cashboxes' ? 'text-blue-600' : 'text-slate-300'}`}>
+          <VaultIcon className="w-5 h-5 stroke-[2.5]" />
+          <span className="text-[8px] font-black uppercase tracking-wider">الصناديق</span>
         </button>
         <button onClick={() => setActiveTab('cashier')} className={`flex-shrink-0 px-4 flex flex-col items-center gap-1.5 transition-all ${activeTab === 'cashier' ? 'text-blue-600' : 'text-slate-300'}`}>
           <ShoppingBagIcon className="w-5 h-5 stroke-[2.5]" />

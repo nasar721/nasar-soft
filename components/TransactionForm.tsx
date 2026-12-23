@@ -1,18 +1,22 @@
 
 import React, { useState, useEffect } from 'react';
-import { Transaction, TransactionType, Category, PaymentMethod } from '../types.ts';
+import { Transaction, TransactionType, Category, PaymentMethod, JournalHeader, JournalLine, Account } from '../types.ts';
+import { suggestCategoryFromHistory } from '../lib/selfLearning.ts';
 import { suggestCategory } from '../services/geminiService.ts';
 import { SparklesIcon, CheckCircleIcon, CpuChipIcon, CubeTransparentIcon } from '@heroicons/react/24/solid';
 
 interface TransactionFormProps {
   onAdd: (t: Omit<Transaction, 'id' | 'date'>) => void;
   initialType?: TransactionType;
+  headers: JournalHeader[];
+  lines: JournalLine[];
+  accounts: Account[];
 }
 
 const CATEGORIES: Category[] = ['مبيعات', 'خدمات', 'إيجار', 'رواتب', 'مشتريات', 'تسويق', 'صيانة', 'أخرى'];
 const CASH_ACCOUNTS = ['نقدًا (الخزينة)', 'بنك / تحويل', 'محفظة إلكترونية', 'بطاقة / تسويات'];
 
-const TransactionForm: React.FC<TransactionFormProps> = ({ onAdd, initialType = TransactionType.EXPENSE }) => {
+const TransactionForm: React.FC<TransactionFormProps> = ({ onAdd, initialType = TransactionType.EXPENSE, headers, lines, accounts }) => {
   const [type, setType] = useState<TransactionType>(initialType);
   const [amount, setAmount] = useState<string>('');
   const [description, setDescription] = useState<string>('');
@@ -29,18 +33,26 @@ const TransactionForm: React.FC<TransactionFormProps> = ({ onAdd, initialType = 
     let cancelled = false;
     const observer = async () => {
       const numAmount = parseFloat(amount) || 0;
-      if (type !== TransactionType.TRANSFER && (description.length >= 2 || numAmount > 0)) {
-        setAiInfo(prev => ({ ...prev, active: true }));
-        const result = await suggestCategory(description, numAmount);
-        if (cancelled) return;
-        setCategory(result.category);
-        setAiInfo({ source: result.source, active: false });
+      if (type !== TransactionType.TRANSFER && description.length >= 2) {
+        const learned = suggestCategoryFromHistory(description, type, headers, lines, accounts);
+        if (learned) {
+          // Keep learning advisory: never change the selected category without user action.
+          setAiInfo({ source: 'local', active: false });
+          return;
+        }
+        if (numAmount > 0 || description.length >= 2) {
+          setAiInfo(prev => ({ ...prev, active: true }));
+          const result = await suggestCategory(description, numAmount);
+          if (cancelled) return;
+          setCategory(result.category);
+          setAiInfo({ source: result.source, active: false });
+        }
       }
     };
 
     const debounce = setTimeout(observer, 350);
     return () => { cancelled = true; clearTimeout(debounce); };
-  }, [description, amount, type]);
+  }, [description, amount, type, headers, lines, accounts]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -112,6 +124,16 @@ const TransactionForm: React.FC<TransactionFormProps> = ({ onAdd, initialType = 
                 required
               />
             </div>
+
+            {type !== TransactionType.TRANSFER && description.length >= 2 && (() => {
+              const learned = suggestCategoryFromHistory(description, type, headers, lines, accounts);
+              return learned ? (
+                <div className="-mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-[10px] font-bold text-amber-800">
+                  <span>اقتراح تعلّم ذاتي: {learned.category} · ثقة {learned.confidence}% · استنادًا إلى {learned.examples} عمليات سابقة</span>
+                  <button type="button" onClick={() => setCategory(learned.category)} className="rounded-lg bg-amber-200 px-3 py-1.5 font-black text-amber-900">استخدام الاقتراح</button>
+                </div>
+              ) : null;
+            })()}
 
             <div className="grid grid-cols-2 gap-4">
               <div className="relative group">

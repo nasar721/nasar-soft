@@ -1,6 +1,7 @@
 
-import React, { useMemo } from 'react';
-import { JournalHeader, JournalLine, Account, Summary, CompanySettings } from '../types.ts';
+import React, { useMemo, useState } from 'react';
+import { JournalHeader, JournalLine, Account, Summary, CompanySettings, Invoice } from '../types.ts';
+import { computeInvoiceAging, computeMonthlyJournalTrends, filterHeadersByPeriod, type ReportPeriod } from '../lib/advancedReports.ts';
 import { ChartPieIcon, TableCellsIcon, ArrowPathIcon, PrinterIcon } from '@heroicons/react/24/outline';
 
 interface ReportsProps {
@@ -9,9 +10,18 @@ interface ReportsProps {
   accounts: Account[];
   summary: Summary;
   companySettings: CompanySettings;
+  invoices: Invoice[];
 }
 
-const Reports: React.FC<ReportsProps> = ({ lines, headers, accounts, summary, companySettings }) => {
+const Reports: React.FC<ReportsProps> = ({ lines, headers, accounts, summary, companySettings, invoices }) => {
+  const [period, setPeriod] = useState<ReportPeriod>('all');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const periodHeaders = useMemo(() => filterHeadersByPeriod(headers, period, customFrom, customTo), [headers, period, customFrom, customTo]);
+  const periodHeaderIds = useMemo(() => new Set(periodHeaders.map(header => header.id)), [periodHeaders]);
+  const periodLines = useMemo(() => lines.filter(line => periodHeaderIds.has(line.headerId)), [lines, periodHeaderIds]);
+  const monthlyTrends = useMemo(() => computeMonthlyJournalTrends(headers, lines, accounts, 6), [headers, lines, accounts]);
+  const invoiceAging = useMemo(() => computeInvoiceAging(invoices), [invoices]);
   const totalAssets = summary.assets.reduce((total, item) => total + item.balance, 0);
   const totalLiabilities = summary.liabilities.reduce((total, item) => total + item.balance, 0);
   const totalEquity = summary.equity.reduce((total, item) => total + item.balance, 0);
@@ -19,8 +29,8 @@ const Reports: React.FC<ReportsProps> = ({ lines, headers, accounts, summary, co
 
   const accountBalances = useMemo(() => {
     const balances = new Map<string, number>();
-    const legacyOpeningHeaders = new Set(headers.filter(header => header.txType === 'INITIAL').map(header => header.id));
-    lines.forEach(line => {
+    const legacyOpeningHeaders = new Set(periodHeaders.filter(header => header.txType === 'INITIAL').map(header => header.id));
+    periodLines.forEach(line => {
       // Older releases incorrectly credited opening stock to an expense account.
       // Exclude those legacy contra entries from the income statement.
       if (legacyOpeningHeaders.has(line.headerId) && line.accountId === 'acc_other_exp') return;
@@ -28,7 +38,11 @@ const Reports: React.FC<ReportsProps> = ({ lines, headers, accounts, summary, co
       balances.set(line.accountId, current + (line.debit - line.credit));
     });
     return balances;
-  }, [lines, headers]);
+  }, [periodLines, periodHeaders]);
+
+  const periodIncome = accounts.filter(account => account.type === 'INCOME').reduce((sum, account) => sum - (accountBalances.get(account.id) || 0), 0);
+  const periodExpense = accounts.filter(account => account.type === 'EXPENSE').reduce((sum, account) => sum + (accountBalances.get(account.id) || 0), 0);
+  const periodProfit = periodIncome - periodExpense;
 
   const handleExportPDF = () => {
     window.print();
@@ -44,6 +58,23 @@ const Reports: React.FC<ReportsProps> = ({ lines, headers, accounts, summary, co
         >
           <PrinterIcon className="w-4 h-4" /> تصدير PDF
         </button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-100 bg-white px-4 py-3 print:hidden">
+        <label htmlFor="report-period" className="text-xs font-black text-slate-600">فترة قائمة الدخل:</label>
+        <select id="report-period" value={period} onChange={event => setPeriod(event.target.value as ReportPeriod)} className="min-h-10 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-700">
+          <option value="all">كل الفترات</option>
+          <option value="this_month">هذا الشهر</option>
+          <option value="last_month">الشهر الماضي</option>
+          <option value="last_3m">آخر 3 أشهر</option>
+          <option value="this_year">هذا العام</option>
+          <option value="custom">فترة مخصصة</option>
+        </select>
+        {period === 'custom' && <>
+          <input aria-label="من تاريخ" type="date" value={customFrom} onChange={event => setCustomFrom(event.target.value)} className="min-h-10 rounded-xl border border-slate-200 bg-slate-50 px-2 text-xs" />
+          <input aria-label="إلى تاريخ" type="date" value={customTo} min={customFrom || undefined} onChange={event => setCustomTo(event.target.value)} className="min-h-10 rounded-xl border border-slate-200 bg-slate-50 px-2 text-xs" />
+        </>}
+        <span className="text-[10px] text-slate-400">تصفية قائمة الدخل فقط؛ الميزانية تعرض الأرصدة الكلية.</span>
       </div>
 
       {/* Print Header */}
@@ -93,11 +124,49 @@ const Reports: React.FC<ReportsProps> = ({ lines, headers, accounts, summary, co
 
           <div className="pt-4 flex justify-between items-center print:pt-2">
             <span className="text-base font-black text-slate-800">صافي الربح التشغيلي</span>
-            <span className={`text-xl font-black tabular-nums ${summary.netProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'} print:text-slate-900`}>
-              {summary.netProfit.toLocaleString()}
+            <span className={`text-xl font-black tabular-nums ${periodProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'} print:text-slate-900`}>
+              {periodProfit.toLocaleString()}
             </span>
           </div>
         </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 print:grid-cols-2">
+        <section className="rounded-[2rem] border border-slate-100 bg-white p-6 shadow-sm print:break-inside-avoid">
+          <h3 className="mb-4 text-sm font-black text-slate-800">اتجاه الإيرادات والمصروفات — آخر 6 أشهر</h3>
+          <div className="space-y-3">
+            {monthlyTrends.map(point => (
+              <div key={point.key} className="grid grid-cols-[4.5rem_1fr] items-center gap-3 text-xs">
+                <span className="font-bold text-slate-500">{point.label}</span>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2"><span className="text-emerald-700">إيراد</span><strong className="tabular-nums">{point.income.toLocaleString()}</strong></div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, Math.max(0, point.income / Math.max(1, ...monthlyTrends.map(item => item.income)) * 100))}%` }} /></div>
+                  <div className="flex items-center justify-between gap-2"><span className="text-rose-700">مصروف</span><strong className="tabular-nums">{point.expense.toLocaleString()}</strong></div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-rose-500" style={{ width: `${Math.min(100, Math.max(0, point.expense / Math.max(1, ...monthlyTrends.map(item => item.expense)) * 100))}%` }} /></div>
+                  <div className="text-[10px] font-black text-slate-600">الصافي: {point.profit.toLocaleString()}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="rounded-[2rem] border border-slate-100 bg-white p-6 shadow-sm print:break-inside-avoid">
+          <h3 className="mb-1 text-sm font-black text-slate-800">أعمار الديون حسب تاريخ الفاتورة</h3>
+          <p className="mb-4 text-[10px] text-slate-400">التصنيف بحسب عمر الفاتورة؛ لا يتوفر تاريخ استحقاق مستقل في سجل الفواتير الحالي.</p>
+          <div className="mb-4 grid grid-cols-2 gap-3">
+            <div className="rounded-xl bg-emerald-50 p-3"><p className="text-[10px] font-bold text-emerald-700">ذمم العملاء</p><p className="mt-1 text-lg font-black tabular-nums text-emerald-800">{invoiceAging.totalReceivable.toLocaleString()}</p></div>
+            <div className="rounded-xl bg-amber-50 p-3"><p className="text-[10px] font-bold text-amber-700">ذمم الموردين</p><p className="mt-1 text-lg font-black tabular-nums text-amber-800">{invoiceAging.totalPayable.toLocaleString()}</p></div>
+          </div>
+          <div className="space-y-2">
+            {invoiceAging.buckets.map(bucket => (
+              <div key={bucket.key} className="grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-slate-50 py-2 text-xs">
+                <span className="font-bold text-slate-600">{bucket.label}</span>
+                <span className="text-emerald-700">عملاء: {bucket.receivable.toLocaleString()} <small>({bucket.receivableCount})</small></span>
+                <span className="text-amber-700">موردون: {bucket.payable.toLocaleString()} <small>({bucket.payableCount})</small></span>
+              </div>
+            ))}
+          </div>
+        </section>
       </div>
 
       {/* Balance Sheet */}
