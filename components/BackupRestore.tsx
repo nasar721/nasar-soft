@@ -108,11 +108,11 @@ const BackupRestore: React.FC<BackupRestoreProps> = ({
         (row.type === 'CUSTOMER' || row.type === 'SUPPLIER') &&
         finiteNumber(row.initialBalance)
       );
-      const returnsValid = !Array.isArray(data.returns) || rows('returns').every(row =>
+      const returnsValid = data.returns === undefined || (Array.isArray(data.returns) && rows('returns').every(row =>
         hasFields(row, ['id', 'number', 'originalInvoiceId', 'originalInvoiceNumber', 'type', 'date', 'items', 'subtotal', 'totalDiscount', 'totalTax', 'total', 'settlement']) &&
         nonEmptyString(row.id) && nonEmptyString(row.number) &&
         nonEmptyString(row.originalInvoiceId) && nonEmptyString(row.originalInvoiceNumber) &&
-        nonEmptyString(row.date) &&
+        nonEmptyString(row.partyName) && nonEmptyString(row.date) &&
         (row.type === 'SALE_RETURN' || row.type === 'SUPPLY_RETURN') &&
         ['CASH_REFUND', 'CUSTOMER_CREDIT', 'CASH_RECEIVED', 'SUPPLIER_CREDIT'].includes(String(row.settlement)) &&
         Array.isArray(row.items) && row.items.length > 0 && row.items.every(item =>
@@ -122,11 +122,15 @@ const BackupRestore: React.FC<BackupRestoreProps> = ({
           ['unitPrice', 'subtotal', 'discount', 'taxAmount', 'total', 'unitCostAtSale', 'costTotal'].every(key => finiteNumber(item[key]) && Number(item[key]) >= 0)
         ) &&
         ['subtotal', 'totalDiscount', 'totalTax', 'total'].every(key => finiteNumber(row[key]) && Number(row[key]) >= 0)
-      );
+      ));
       const invoiceIds = new Set(rows('invoices').map(row => isRecord(row) ? row.id : undefined));
-      const returnsReferenceValid = !Array.isArray(data.returns) || rows('returns').every(row =>
-        isRecord(row) && invoiceIds.has(row.originalInvoiceId)
-      );
+      const returnsReferenceValid = data.returns === undefined || (Array.isArray(data.returns) && rows('returns').every(row => {
+        if (!isRecord(row)) return false;
+        const source = rows('invoices').find(invoice => isRecord(invoice) && invoice.id === row.originalInvoiceId);
+        return Boolean(source && isRecord(source) && invoiceIds.has(row.originalInvoiceId) &&
+          ((row.type === 'SALE_RETURN' && source.type === 'SALE') ||
+           (row.type === 'SUPPLY_RETURN' && source.type === 'SUPPLY')));
+      }));
       const invoicesValid = rows('invoices').every(row =>
         hasFields(row, ['id', 'number', 'type', 'date', 'items', 'total']) &&
         nonEmptyString(row.id) && nonEmptyString(row.number) && nonEmptyString(row.date) &&
