@@ -33,6 +33,7 @@ const DEFAULT_ACCOUNTS: Account[] = [
   { id: 'acc_vat_in', name: 'ضريبة مدخلات (VAT)', type: 'ASSET' },
   { id: 'acc_purchases', name: 'مشتريات', type: 'EXPENSE' },
   { id: 'acc_other_exp', name: 'أخرى', type: 'EXPENSE' },
+  { id: 'acc_equity', name: 'رأس المال / حقوق الملكية', type: 'EQUITY' },
 ];
 
 const DEFAULT_SETTINGS: CompanySettings = {
@@ -105,24 +106,19 @@ const App: React.FC = () => {
     let totalIncome = 0;
     let totalExpense = 0;
     const accountMap = new Map<string, Account>(accounts.map(a => [a.id, a]));
-    const assetBalances = new Map<string, number>();
-
-    accounts.filter(a => a.type === 'ASSET').forEach(a => assetBalances.set(a.id, 0));
+    const accountBalances = new Map<string, number>();
 
     lines.forEach(line => {
       const acc = accountMap.get(line.accountId);
       if (!acc) return;
-      if (acc.type === 'INCOME') totalIncome += (line.credit - line.debit);
-      else if (acc.type === 'EXPENSE') totalExpense += (line.debit - line.credit);
-      else if (acc.type === 'ASSET') {
-        const current = assetBalances.get(acc.id) || 0;
-        assetBalances.set(acc.id, current + (line.debit - line.credit));
-      }
+      const balance = (accountBalances.get(line.accountId) || 0) + line.debit - line.credit;
+      accountBalances.set(line.accountId, balance);
+      if (acc.type === 'INCOME') totalIncome += line.credit - line.debit;
+      else if (acc.type === 'EXPENSE') totalExpense += line.debit - line.credit;
     });
 
     let totalReceivables = 0;
     let totalPayables = 0;
-
     parties.forEach(p => {
       const pHeaders = headers.filter(h => h.partyId === p.id);
       let pDebit = 0;
@@ -134,28 +130,34 @@ const App: React.FC = () => {
           pCredit += l.credit;
         });
       });
-
       const balance = p.type === 'CUSTOMER'
         ? p.initialBalance + (pDebit - pCredit)
         : p.initialBalance + (pCredit - pDebit);
-
       if (p.type === 'CUSTOMER' && balance > 0) totalReceivables += balance;
       if (p.type === 'SUPPLIER' && balance > 0) totalPayables += balance;
     });
 
+    const assets = accounts
+      .filter(a => a.type === 'ASSET' && a.id !== 'acc_receivable')
+      .map(a => ({ name: a.name, balance: accountBalances.get(a.id) || 0 }));
+    assets.push({ name: 'ديون عند العملاء', balance: totalReceivables });
+
+    const liabilities = accounts
+      .filter(a => a.type === 'LIABILITY' && a.id !== 'acc_payable')
+      .map(a => ({ name: a.name, balance: -(accountBalances.get(a.id) || 0) }));
+    liabilities.push({ name: 'ديون للموردين', balance: totalPayables });
+
+    const equityBalance = accounts
+      .filter(a => a.type === 'EQUITY')
+      .reduce((sum, a) => sum - (accountBalances.get(a.id) || 0), 0);
+
     return {
-      totalIncome, totalExpense,
+      totalIncome,
+      totalExpense,
       netProfit: totalIncome - totalExpense,
-      assets: [
-        ...Array.from(assetBalances.entries()).map(([id, balance]) => ({
-          name: accountMap.get(id)?.name || 'حساب', balance
-        })),
-        { name: 'ديون عند العملاء', balance: totalReceivables }
-      ],
-      liabilities: [
-        { name: 'ديون للموردين', balance: totalPayables }
-      ],
-      equity: []
+      assets,
+      liabilities,
+      equity: [{ name: 'رأس المال والأرباح المحتجزة', balance: equityBalance + totalIncome - totalExpense }]
     };
   }, [lines, accounts, parties, headers]);
 
@@ -278,7 +280,7 @@ const App: React.FC = () => {
       const totalCost = newItem.quantity * newItem.cost;
       const newLines: JournalLine[] = [
         { id: `${headerId}_l1`, headerId, accountId: 'acc_inventory', debit: totalCost, credit: 0, note: 'جرد مخزني' },
-        { id: `${headerId}_l2`, headerId, accountId: 'acc_other_exp', debit: 0, credit: totalCost, note: 'رصيد مقابل' }
+        { id: `${headerId}_l2`, headerId, accountId: 'acc_equity', debit: 0, credit: totalCost, note: 'مقابل رصيد المخزون الافتتاحي ضمن حقوق الملكية' }
       ];
       setHeaders(prev => [header, ...prev]);
       setLines(prev => [...prev, ...newLines]);
