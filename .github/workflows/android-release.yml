@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - build/android-release-pipeline
+      - fix/mobile-flutter-analyze-20261224
     paths:
       - "mobile/**"
       - "tool/bootstrap_android.sh"
