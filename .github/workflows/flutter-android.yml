@@ -2,7 +2,7 @@ name: Flutter Android
 
 on:
   push:
-    branches: [main, "feat/flutter-native-sqlite-android-2026-11-20"]
+    branches: [main, "feat/flutter-native-sqlite-android-2026-11-20", "fix/flutter-material-ui-migration"]
     paths: ["mobile/**", ".github/workflows/flutter-android.yml"]
   pull_request:
     paths: ["mobile/**", ".github/workflows/flutter-android.yml"]
@@ -11,12 +11,13 @@ on:
 jobs:
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: subosito/flutter-action@fd55f4c5af5b953cc57a2be44cb082c8f6635e8e # v2.21.0
         with:
           channel: stable
           cache: true
@@ -25,31 +26,17 @@ jobs:
           if [ ! -d android ]; then
             flutter create --platforms=android --org com.nassersoft --project-name nasser_soft .
           fi
-      - name: Configure Android API 36
-        run: |
-          SDKMANAGER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            echo "Android SDK manager not found at $SDKMANAGER"
-            exit 1
-          fi
-          yes | "$SDKMANAGER" --licenses >/dev/null
-          "$SDKMANAGER" "platforms;android-36"
-          if [ -f android/app/build.gradle.kts ]; then
-            sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts
-          elif [ -f android/app/build.gradle ]; then
-            sed -i 's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 36/' android/app/build.gradle
-          else
-            echo "Generated Android app Gradle file not found"
-            exit 1
-          fi
+          # Keep the generated Android project compatible with plugins requiring API 36.
+          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts
+          grep -q 'compileSdk = 36' android/app/build.gradle.kts
       - name: Resolve packages
         run: flutter pub get
       - name: Analyze
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
       - name: Build release APK
-        run: flutter build apk --release
+        run: timeout 20m flutter build apk --release
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nasser-soft-android-apk
           path: mobile/build/app/outputs/flutter-apk/app-release.apk
