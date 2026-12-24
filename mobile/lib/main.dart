@@ -36,16 +36,16 @@ class _HomePageState extends State<HomePage> {
   int tab=0;
   final db=AppDatabase.instance;
   Map<String,dynamic> stats={};
-  List<Map<String,Object?>> products=[],parties=[],invoices=[];
+  List<Map<String,Object?>> products=[],parties=[],invoices=[],costCenters=[];
   bool loading=true;
   @override void initState(){super.initState();refresh();}
   Future<void> refresh() async {
-    final s=await db.dashboard(), p=await db.rows('products',orderBy:'name'), a=await db.rows('parties',orderBy:'name'), i=await db.rows('invoices',orderBy:'date DESC');
-    if(!mounted)return; setState(() { stats=s; products=p; parties=a; invoices=i; loading=false; });
+    final s=await db.dashboard(), p=await db.rows('products',orderBy:'name'), a=await db.rows('parties',orderBy:'name'), i=await db.rows('invoices',orderBy:'date DESC'), c=await db.rows('cost_centers',orderBy:'name');
+    if(!mounted)return; setState(() { stats=s; products=p; parties=a; invoices=i; costCenters=c; loading=false; });
   }
   @override
   Widget build(BuildContext context) {
-    final pages = [dashboard(), invoicePage(), productPage(), partyPage(), reportPage()];
+    final pages = [dashboard(), invoicePage(), productPage(), partyPage(), reportPage(), costCenterPage()];
     return Scaffold(
       appBar: AppBar(
         title: const Text('ناصر سوفت', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -59,7 +59,9 @@ class _HomePageState extends State<HomePage> {
               ? FloatingActionButton.extended(onPressed: editProduct, icon: const Icon(Icons.add), label: const Text('صنف جديد'))
               : tab == 3
                   ? FloatingActionButton.extended(onPressed: editParty, icon: const Icon(Icons.add), label: const Text('طرف جديد'))
-                  : null,
+                  : tab == 5
+                      ? FloatingActionButton.extended(onPressed: newCostCenter, icon: const Icon(Icons.add), label: const Text('مركز تكلفة جديد'))
+                      : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
         onDestinationSelected: (v) => setState(() => tab = v),
@@ -69,6 +71,7 @@ class _HomePageState extends State<HomePage> {
           NavigationDestination(icon: Icon(Icons.inventory_2_outlined), label: 'المخزون'),
           NavigationDestination(icon: Icon(Icons.people_outline), label: 'الأطراف'),
           NavigationDestination(icon: Icon(Icons.analytics_outlined), label: 'التقارير'),
+          NavigationDestination(icon: Icon(Icons.account_tree_outlined), label: 'مراكز التكلفة'),
         ],
       ),
     );
@@ -161,6 +164,36 @@ class _HomePageState extends State<HomePage> {
     ],
   );
 
+  Widget costCenterPage() => ListView(
+    padding: const EdgeInsets.all(12),
+    children: costCenters.isEmpty
+        ? [const Center(child: Padding(padding: EdgeInsets.all(40), child: Text('لا توجد مراكز تكلفة. أضف مركزاً لتصنيف الفواتير تحليلياً.')))]
+        : costCenters.map((center) => Card(
+            child: ListTile(
+              leading: CircleAvatar(child: Icon(center['is_active'] == 1 ? Icons.account_tree : Icons.pause_circle_outline)),
+              title: Text('${center['name']}'),
+              subtitle: Text('الرمز: ${(center['code'] as String?)?.isNotEmpty == true ? center['code'] : '—'} • ${center['is_active'] == 1 ? 'نشط' : 'موقوف'}'),
+              trailing: Switch(
+                value: center['is_active'] == 1,
+                onChanged: (active) async { await db.setCostCenterActive(center['id'].toString(), active); await refresh(); },
+              ),
+            ),
+          )).toList(),
+  );
+
+  Future<void> newCostCenter() async {
+    final name=TextEditingController(),code=TextEditingController(),description=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+      title:const Text('إضافة مركز تكلفة'),
+      content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[field(name,'اسم المركز'),field(code,'الرمز (اختياري)'),field(description,'الوصف (اختياري)')])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('حفظ'))],
+    ));
+    if(ok==true){
+      try { await db.addCostCenter(id:newId(),name:name.text,code:code.text,description:description.text); await refresh(); }
+      catch(e){ if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تعذر حفظ مركز التكلفة: $e'))); }
+    }
+  }
+
   Future<void> editProduct() async {
     final name=TextEditingController(),sku=TextEditingController(),category=TextEditingController(),price=TextEditingController(),cost=TextEditingController(),qty=TextEditingController();
     final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('إضافة صنف'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[field(name,'اسم الصنف'),field(sku,'الباركود / SKU'),field(category,'التصنيف'),field(price,'سعر البيع',number:true),field(cost,'التكلفة',number:true),field(qty,'الكمية الافتتاحية',number:true)])),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('حفظ'))]));
@@ -175,17 +208,18 @@ class _HomePageState extends State<HomePage> {
   Widget field(TextEditingController c,String label,{bool number=false})=>Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(controller:c,keyboardType:number?const TextInputType.numberWithOptions(decimal:true):TextInputType.text,decoration:InputDecoration(labelText:label)));
   Future<void> newInvoice() async {
     if(products.isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('أضف صنفاً للمخزون أولاً')));return;}
-    String type='SALE',selected=products.first['id'].toString(); final partyController=TextEditingController(),qty=TextEditingController(text:'1'),price=TextEditingController(text:products.first['price'].toString()),paid=TextEditingController(text:'0'),tax=TextEditingController(text:'0');
+    String type='SALE',selected=products.first['id'].toString(); String? selectedCostCenterId; final partyController=TextEditingController(),qty=TextEditingController(text:'1'),price=TextEditingController(text:products.first['price'].toString()),paid=TextEditingController(text:'0'),tax=TextEditingController(text:'0');
     final chosen=<Map<String,dynamic>>[];
     final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,set)=>AlertDialog(title:const Text('إنشاء فاتورة'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       DropdownButtonFormField<String>(value:type,decoration:const InputDecoration(labelText:'نوع الفاتورة'),items:const [DropdownMenuItem(value:'SALE',child:Text('مبيعات')),DropdownMenuItem(value:'SUPPLY',child:Text('مشتريات'))],onChanged:(v)=>set(()=>type=v??'SALE')),
       field(partyController,'اسم العميل / المورد'),
+      DropdownButtonFormField<String?>(value:selectedCostCenterId,decoration:const InputDecoration(labelText:'مركز التكلفة (اختياري)'),items:<DropdownMenuItem<String?>>[const DropdownMenuItem<String?>(value:null,child:Text('بدون مركز تكلفة')),...costCenters.where((x)=>x['is_active']==1).map((x)=>DropdownMenuItem<String?>(value:x['id'].toString(),child:Text(x['name'].toString())))],onChanged:(v)=>set(()=>selectedCostCenterId=v)),
       DropdownButtonFormField<String>(value:selected,decoration:const InputDecoration(labelText:'الصنف'),items:products.map((p)=>DropdownMenuItem(value:p['id'].toString(),child:Text('${p['name']} • ${money(p['price'])}'))).toList(),onChanged:(v)=>set(() { selected=v??selected; final chosenProduct=products.firstWhere((p)=>p['id']==selected); price.text=chosenProduct['price'].toString(); })),
       field(qty,'الكمية',number:true),field(price,'سعر الوحدة',number:true),field(tax,'الضريبة %',number:true),field(paid,'المبلغ المدفوع',number:true),
       OutlinedButton.icon(onPressed:(){final p=products.firstWhere((x)=>x['id']==selected);set(()=>chosen.add({'product_id':selected,'quantity':double.tryParse(qty.text)??1,'price':double.tryParse(price.text)??(p['price'] as num).toDouble(),'discount':0}));ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تمت إضافة الصنف للفاتورة')));},icon:const Icon(Icons.add),label:const Text('إضافة الصنف المحدد')),
       Text('الأصناف المضافة: ${chosen.length}')
     ])),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('حفظ الفاتورة'))])));
-    if(ok==true&&chosen.isNotEmpty){try{await db.createInvoice(type:type,partyName:partyController.text.trim().isEmpty?(type=='SALE'?'عميل نقدي':'مورد'):partyController.text.trim(),items:chosen,paid:double.tryParse(paid.text)??0,taxRate:double.tryParse(tax.text)??0);await refresh();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم حفظ الفاتورة والقيد المحاسبي')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
+    if(ok==true&&chosen.isNotEmpty){try{await db.createInvoice(type:type,partyName:partyController.text.trim().isEmpty?(type=='SALE'?'عميل نقدي':'مورد'):partyController.text.trim(),items:chosen,paid:double.tryParse(paid.text)??0,taxRate:double.tryParse(tax.text)??0,costCenterId:selectedCostCenterId);await refresh();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تم حفظ الفاتورة والقيد المحاسبي')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
   }
   Future<void> backup() async {
     final action=await showModalBottomSheet<String>(context:context,builder:(c)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[ListTile(leading:const Icon(Icons.upload_file),title:const Text('إنشاء نسخة احتياطية'),onTap:()=>Navigator.pop(c,'export')),ListTile(leading:const Icon(Icons.restore),title:const Text('استعادة نسخة احتياطية'),onTap:()=>Navigator.pop(c,'import'))])));
