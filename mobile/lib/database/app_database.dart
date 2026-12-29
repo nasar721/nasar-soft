@@ -1,6 +1,13 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+String normalizeCostCenterName(String value) {
+  final normalized = value.trim();
+  if (normalized.isEmpty) throw ArgumentError('اسم مركز التكلفة مطلوب');
+  if (normalized.length > 80) throw ArgumentError('اسم مركز التكلفة يجب ألا يتجاوز 80 حرفاً');
+  return normalized;
+}
+
 class AppDatabase {
   AppDatabase._();
   static final AppDatabase instance = AppDatabase._();
@@ -10,12 +17,13 @@ class AppDatabase {
     final root = await getDatabasesPath();
     _db = await openDatabase(
       p.join(root, 'nasser_soft.db'),
-      version: 1,
+      version: 2,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
         await db.execute('PRAGMA journal_mode = WAL');
       },
       onCreate: _create,
+      onUpgrade: _upgrade,
     );
     return _db!;
   }
@@ -53,10 +61,13 @@ class AppDatabase {
       tax_amount REAL NOT NULL DEFAULT 0, discount REAL NOT NULL DEFAULT 0,
       total REAL NOT NULL
     )''');
+    await _createCostCenters(db);
     await db.execute('''CREATE TABLE journal_headers(
       id TEXT PRIMARY KEY, date TEXT NOT NULL, description TEXT NOT NULL,
-      tx_type TEXT NOT NULL, party_id TEXT, invoice_id TEXT
+      tx_type TEXT NOT NULL, party_id TEXT, invoice_id TEXT,
+      cost_center_id TEXT REFERENCES cost_centers(id) ON DELETE SET NULL
     )''');
+    await db.execute('CREATE INDEX idx_journal_headers_cost_center ON journal_headers(cost_center_id)');
     await db.execute('''CREATE TABLE journal_lines(
       id TEXT PRIMARY KEY, header_id TEXT NOT NULL REFERENCES journal_headers(id) ON DELETE CASCADE,
       account_id TEXT NOT NULL, debit REAL NOT NULL DEFAULT 0,
@@ -88,10 +99,49 @@ class AppDatabase {
     await batch.commit(noResult: true);
   }
 
+  Future<void> _createCostCenters(DatabaseExecutor db) async {
+    await db.execute('''CREATE TABLE cost_centers(
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL COLLATE NOCASE,
+      code TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
+      created_at TEXT NOT NULL
+    )''');
+    await db.execute('CREATE UNIQUE INDEX idx_cost_centers_name ON cost_centers(name COLLATE NOCASE)');
+  }
+
+  Future<void> _upgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await _createCostCenters(db);
+      await db.execute('ALTER TABLE journal_headers ADD COLUMN cost_center_id TEXT REFERENCES cost_centers(id) ON DELETE SET NULL');
+      await db.execute('CREATE INDEX idx_journal_headers_cost_center ON journal_headers(cost_center_id)');
+    }
+  }
+
   String id() => DateTime.now().microsecondsSinceEpoch.toString();
 
   Future<List<Map<String,Object?>>> rows(String table, {String? orderBy}) async =>
       (await database).query(table, orderBy: orderBy);
+
+  Future<int> addCostCenter({required String id, required String name, String code = '', String description = ''}) async {
+    final normalized = normalizeCostCenterName(name);
+    return (await database).insert('cost_centers', {
+      'id': id,
+      'name': normalized,
+      'code': code.trim(),
+      'description': description.trim(),
+      'is_active': 1,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+  }
+
+  Future<int> setCostCenterActive(String costCenterId, bool active) async =>
+      (await database).update('cost_centers', {'is_active': active ? 1 : 0}, where: 'id = ?', whereArgs: [costCenterId]);
+
+  Future<int> deleteCostCenter(String costCenterId) async =>
+      (await database).delete('cost_centers', where: 'id = ?', whereArgs: [costCenterId]);
+
   Future<int> addProduct(Map<String,Object?> row) async {
     final db = await database;
     return db.transaction((txn) async {
@@ -106,6 +156,7 @@ class AppDatabase {
       return result;
     });
   }
+
   Future<int> addParty(Map<String,Object?> row) async {
     final db = await database;
     return db.transaction((txn) async {
@@ -121,16 +172,24 @@ class AppDatabase {
       return result;
     });
   }
+
   Future<int> addEmployee(Map<String,Object?> row) async => (await database).insert('employees', row);
 
   Future<void> createInvoice({
     required String type, required String partyName, String? partyId,
+    String? costCenterId,
     required List<Map<String,dynamic>> items, required double paid,
     double taxRate = 0, String paymentMethod = 'cash', String notes = '',
   }) async {
     if (items.isEmpty) throw Exception('أضف صنفاً واحداً على الأقل');
     final db = await database;
     await db.transaction((txn) async {
+      if (costCenterId != null) {
+        final center = await txn.query('cost_centers', columns: ['id','is_active'], where: 'id = ?', whereArgs: [costCenterId], limit: 1);
+        if (center.isEmpty || center.first['is_active'] != 1) {
+          throw Exception('مركز التكلفة المحدد غير موجود أو غير نشط');
+        }
+      }
       double subtotal = 0, discount = 0, tax = 0;
       final normalized = <Map<String,dynamic>>[];
       for (final item in items) {
@@ -194,7 +253,11 @@ class AppDatabase {
           await txn.update('products', {'quantity':newQty,'cost':avg}, where:'id = ?', whereArgs:[product['id']]);
         }
       }
-      await txn.insert('journal_headers', {'id':headerId,'date':DateTime.now().toIso8601String(),'description':'فاتورة ${type == 'SALE' ? 'مبيعات' : 'مشتريات'} $number','tx_type':type,'party_id':partyId,'invoice_id':invoiceId});
+      await txn.insert('journal_headers', {
+        'id':headerId,'date':DateTime.now().toIso8601String(),
+        'description':'فاتورة ${type == 'SALE' ? 'مبيعات' : 'مشتريات'} $number',
+        'tx_type':type,'party_id':partyId,'invoice_id':invoiceId,'cost_center_id':costCenterId
+      });
       for (final l in journal) { await txn.insert('journal_lines',l); }
       for (var i=0;i<normalized.length;i++) {
         final n=normalized[i];
@@ -217,23 +280,29 @@ class AppDatabase {
 
   Future<Map<String,dynamic>> exportAll() async {
     final db = await database;
-    final result = <String,dynamic>{'format':'nasser-soft-sqlite-backup','version':1,'createdAt':DateTime.now().toIso8601String()};
-    for (final table in ['accounts','parties','products','employees','invoices','invoice_items','journal_headers','journal_lines','settings','currencies']) {
+    final result = <String,dynamic>{'format':'nasser-soft-sqlite-backup','version':2,'createdAt':DateTime.now().toIso8601String()};
+    for (final table in ['accounts','parties','products','employees','cost_centers','invoices','invoice_items','journal_headers','journal_lines','settings','currencies']) {
       result[table] = await db.query(table);
     }
     return result;
   }
 
   Future<void> importAll(Map<String,dynamic> data) async {
-    if (data['format'] != 'nasser-soft-sqlite-backup' || data['version'] != 1) throw Exception('ملف النسخة الاحتياطية غير مدعوم');
+    final version = data['version'];
+    if (data['format'] != 'nasser-soft-sqlite-backup' || (version != 1 && version != 2)) {
+      throw Exception('ملف النسخة الاحتياطية غير مدعوم');
+    }
     final db = await database;
-    final tables = ['journal_lines','journal_headers','invoice_items','invoices','employees','products','parties','accounts','currencies','settings'];
+    final deleteOrder = ['journal_lines','journal_headers','invoice_items','invoices','employees','products','parties','cost_centers','accounts','currencies','settings'];
+    final insertOrder = ['accounts','parties','products','employees','cost_centers','invoices','invoice_items','journal_headers','journal_lines','settings','currencies'];
     await db.transaction((txn) async {
-      for (final table in tables) { await txn.delete(table); }
-      for (final table in tables.reversed) {
+      for (final table in deleteOrder) { await txn.delete(table); }
+      for (final table in insertOrder) {
         final list = data[table];
         if (list is List) {
-          for (final row in list) { await txn.insert(table, Map<String,Object?>.from(row as Map)); }
+          for (final row in list) {
+            await txn.insert(table, Map<String,Object?>.from(row as Map));
+          }
         }
       }
     });
